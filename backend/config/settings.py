@@ -219,6 +219,14 @@ if not env_bool("DEMO_NIGHTLY_RELOAD", True):
 MESSAGE_PROVIDER = env("MESSAGE_PROVIDER", "apps.insights.messaging.ConsoleProvider")
 MESSAGE_GATEWAY_URL = env("MESSAGE_GATEWAY_URL", "")
 MESSAGE_GATEWAY_TOKEN = env("MESSAGE_GATEWAY_TOKEN", "")
+# WhatsApp: empty = same provider as SMS. "apps.insights.messaging.MetaWhatsAppProvider" sends through Meta's Cloud API.
+# Only businesses whose summary is set to WhatsApp are affected.
+WHATSAPP_PROVIDER = env("WHATSAPP_PROVIDER", "")
+WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID", "")  # Meta app > WhatsApp > API setup
+WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_ACCESS_TOKEN", "")  # a system user's permanent token, not the 24-hour one
+WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION", "v23.0")
+WHATSAPP_TEMPLATE = env("WHATSAPP_TEMPLATE", "pumpwise_update")  # approved Utility template with one body variable {{1}}
+WHATSAPP_TEMPLATE_LANGUAGE = env("WHATSAPP_TEMPLATE_LANGUAGE", "en")
 
 # ---- billing ----
 BILLING_PROVIDERS = {"hmac": "apps.billing.providers.HmacJsonProvider"}  # add the chosen payment company here
