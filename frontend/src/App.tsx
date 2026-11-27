@@ -24,6 +24,7 @@ import { t } from "./i18n";
 import ChangePassword from "./pages/ChangePassword";
 import CreateTenant from "./pages/CreateTenant";
 import PlatformMarks from "./pages/PlatformMarks";
+import PlatformSupport from "./pages/PlatformSupport";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import PlatformTenants from "./pages/PlatformTenants";
@@ -133,6 +134,7 @@ export default function App() {
       <Route path="/platform/new" element={<Private platform><CreateTenant /></Private>} />
       <Route path="/platform/marks" element={<Private platform><PlatformMarks /></Private>} />
       <Route path="/platform/tenants/:id" element={<Private platform><TenantDetail /></Private>} />
+      <Route path="/platform/tenants/:id/support" element={<Private platform><PlatformSupport /></Private>} />
       <Route
         path="/"
         element={user?.role === "platform_admin" ? <Navigate to="/platform" replace /> : <Private><Home /></Private>}

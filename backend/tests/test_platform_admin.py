@@ -20,6 +20,9 @@ PLATFORM_ROUTES = [
     ("get", "/api/platform/tenants/{id}/subscription/"),
     ("patch", "/api/platform/tenants/{id}/subscription/"),
     ("post", "/api/platform/tenants/{id}/reset-owner-password/"),
+    ("get", "/api/platform/tenants/{id}/support/"),
+    ("post", "/api/platform/tenants/{id}/support/users/{id}/reset-password/"),
+    ("post", "/api/platform/tenants/{id}/support/users/{id}/sign-out/"),
     ("get", "/api/platform/audit/"),
 ]
 

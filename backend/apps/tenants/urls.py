@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .mark_views import PlatformMarkDetailView, PlatformMarkListView, PlatformModulesView, PlatformTenantMarkView, PlatformTenantModulesView
+from .support_views import PlatformSupportUserView, PlatformSupportView
 from .views import (
     MySubscriptionView,
     PlatformConvertTrialView,
@@ -37,6 +38,8 @@ urlpatterns = [
     path("platform/tenants/<str:pk>/nozzles/<str:nozzle_id>/tank/", PlatformNozzleTankView.as_view(), name="platform-nozzle-tank"),
     path("platform/tenants/<str:pk>/subscription/", PlatformSubscriptionView.as_view(), name="platform-tenant-subscription"),
     path("platform/tenants/<str:pk>/reset-owner-password/", ResetOwnerPasswordView.as_view(), name="platform-reset-owner"),
+    path("platform/tenants/<str:pk>/support/", PlatformSupportView.as_view(), name="platform-support"),
+    path("platform/tenants/<str:pk>/support/users/<str:user_id>/<str:action>/", PlatformSupportUserView.as_view(), name="platform-support-user"),
     path("subscription/", MySubscriptionView.as_view(), name="my-subscription"),
     path("settings/", TenantSettingsView.as_view(), name="tenant-settings"),
     path("settings/logo/", TenantLogoView.as_view(), name="tenant-logo"),

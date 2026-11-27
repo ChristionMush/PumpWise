@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { Badge, CredentialsCard, ErrorNote } from "../components";
 import type { AssignmentMode, AttendantsMode, Credentials, Modules, Subscription, TenantSummary } from "../types";
@@ -95,6 +95,7 @@ export default function TenantDetail() {
         <h1>{tenant.name}</h1>
         <Badge kind={tenant.status}>{tenant.status}</Badge>
       </div>
+      <p><Link className="btn primary" to={`/platform/tenants/${id}/support`}>Help this business</Link> <span className="muted">who is stuck and why, without their figures</span></p>
       <ErrorNote message={error} />
       {tenant.is_demo && (
         <section className="card">

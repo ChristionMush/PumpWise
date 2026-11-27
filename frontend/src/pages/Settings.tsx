@@ -4,12 +4,15 @@ import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { ErrorNote, PasswordInput } from "../components";
 
+interface SupportRow { at: string; who: string; what: string }
+
 export default function Settings() {
   const { user } = useAuth();
   const owner = user?.role === "owner";
   const [editing, setEditing] = useState<string | null>(null); // the team member being edited
   const [s, setS] = useState<any>(null);
   const [exports, setExports] = useState<any[]>([]);
+  const [support, setSupport] = useState<SupportRow[]>([]); // what PumpWise staff looked at or changed
   const [users, setUsers] = useState<any[]>([]);
   const [stations, setStations] = useState<any[]>([]);
   const [nu, setNu] = useState({ full_name: "", phone: "", role: "attendant", password: "", station: "" });
@@ -20,8 +23,8 @@ export default function Settings() {
     const [c, d] = await Promise.all([api<any>("/api/users/"), api<any>("/api/stations/")]);
     setUsers(c.results); setStations(d.results);
     if (owner) {
-      const [a, b] = await Promise.all([api("/api/settings/"), api<any[]>("/api/exports/")]);
-      setS(a); setExports(b);
+      const [a, b, c2] = await Promise.all([api("/api/settings/"), api<any[]>("/api/exports/"), api<SupportRow[]>("/api/support-activity/").catch(() => [])]);
+      setS(a); setExports(b); setSupport(Array.isArray(c2) ? c2 : []);
     } else setS({});
   };
   // One manager per station: a manager runs one station. Attendants work at one station or all of them.
@@ -95,6 +98,11 @@ export default function Settings() {
       {owner && <section className="card form"><h2>Your data</h2><p className="muted">Download everything we hold for your business (CSV and JSON). The link works for 24 hours.</p>
         <button className="btn" onClick={wrap(() => api("/api/exports/", { method: "POST" }), "Preparing your export. Refresh in a minute.")}>Export my data</button>
         {exports.map((e) => <div key={e.id} className="row between"><span>{new Date(e.created_at).toLocaleString()} · {e.status}</span>{e.status === "ready" && <button className="btn" onClick={() => void download(e.id)}>Download</button>}</div>)}</section>}
+      {owner && <section className="card"><h2>PumpWise support activity</h2>
+        <p className="muted">When you ask PumpWise for help, our staff can see who is stuck and why, but never your litres, cash, prices or sales. Everything they look at or change is listed here.</p>
+        {support.length === 0 ? <p className="muted">Nothing yet.</p> : (
+          <ul className="plain">{support.map((r, i) => <li key={i}>{r.what}<span className="muted"> · {r.who}, {new Date(r.at).toLocaleString()}</span></li>)}</ul>
+        )}</section>}
     </>
   );
 }
