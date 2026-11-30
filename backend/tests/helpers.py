@@ -108,7 +108,9 @@ def make_forecourt(tenant, *, price="1.50", currency="USD", price_from=None, noz
         # Every nozzle on the one tank keeps the tank arithmetic simple; see second_tank() for a second fuel.
         nz = [Nozzle.objects.create(tenant_id=tenant.id, pump=pump, tank=tank, number=i + 1) for i in range(nozzles)]
         if price:
-            set_price(tenant_id=tenant.id, station=station, fuel_type=fuel, currency=currency, price=Decimal(price), effective_from=price_from or timezone.now() - timedelta(days=60))
+            # in force before every test's shifts: the fixed dates (2026-08 onward) and shifts made relative to now
+            since = min(at(2026, 1, 1), timezone.now() - timedelta(days=60))
+            set_price(tenant_id=tenant.id, station=station, fuel_type=fuel, currency=currency, price=Decimal(price), effective_from=price_from or since)
     return SimpleNamespace(station=station, fuel=fuel, tank=tank, pump=pump, nozzles=nz)
 
 
