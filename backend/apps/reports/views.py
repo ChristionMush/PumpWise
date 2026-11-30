@@ -5,7 +5,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsOwner, IsOwnerOrManager, TankRecords
+from apps.accounts.permissions import Allow, IsOwner, TankRecords
 from apps.operations import tradingday
 from apps.operations.models import Shift
 from apps.stations.access import visible_station_ids
@@ -37,7 +37,7 @@ def _stations(request):
 
 
 class DailySalesView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports")]
 
     def get(self, request):
         frm, to = _dates(request)
@@ -45,7 +45,7 @@ class DailySalesView(APIView):
 
 
 class TankReconciliationView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reconciliation")]
 
     def get(self, request):
         frm, to = _dates(request, default_days=14)
@@ -74,14 +74,14 @@ def _closed_shifts(request, with_open=False):
 class AttendantReportView(APIView):
     """Managers and owners: litres sold per pump and cash handed in, per attendant, over a period."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports")]
 
     def get(self, request):
         return Response({"rows": reconciliation.attendant_report(_closed_shifts(request, with_open=True).order_by("started_at")[:2000])})
 
 
 class CashReconciliationView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports")]
 
     def get(self, request):
         qs = _closed_shifts(request)
@@ -162,7 +162,7 @@ class DaysReportView(APIView):
     """Reports by day: the daily report of every trading day in the dates (newest first, at most 31), per station;
     each day's shifts are its drill-down."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports")]
 
     def get(self, request):
         from apps.stations.models import Station
@@ -188,7 +188,7 @@ class DailyReportView(APIView):
     """Owner and managers (their stations): the daily report for a station and trading day (21:00 to 21:00, named by
     the closing day). ?station=<id>&day=2026-10-22; without a day, the last closed day (else the day so far)."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports", also=("view_dashboard",))]
 
     def get(self, request):
         from apps.stations.models import Station
@@ -214,7 +214,7 @@ class DailyReportView(APIView):
 class PumpReportView(APIView):
     """Owner and managers (their stations): per day and night shift, how many pumps had an attendant (3/4) and who."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_reports")]
 
     def get(self, request):
         from apps.stations.models import Station

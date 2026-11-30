@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
-from apps.accounts.permissions import IsOwnerOrManager, IsPlatformAdmin, require
+from apps.accounts.permissions import Allow, IsPlatformAdmin, require
 from apps.accounts.utils import generate_temporary_password
 from apps.audit import services as audit
 from apps.core.db import tenant_scope
@@ -443,7 +443,7 @@ class MySubscriptionView(APIView):
     Stays reachable while the tenant is locked out, so the 'pay to reactivate' screen can use it.
     """
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_billing")]
 
     def get(self, request):
         sub = Subscription.objects.first()
@@ -455,7 +455,7 @@ class MySubscriptionView(APIView):
 class TenantSettingsView(APIView):
     """Owner edits thresholds, branding and daily-summary preferences. Managers can read."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_settings")]
 
     def get(self, request):
         from .serializers import TenantSettingsSerializer
@@ -480,7 +480,7 @@ class TenantSettingsView(APIView):
 class TenantLogoView(APIView):
     from rest_framework.parsers import FormParser, MultiPartParser
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_settings")]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):

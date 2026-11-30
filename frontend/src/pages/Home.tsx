@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { hasScreen, supervisorNav } from "../screens";
 import { Badge } from "../components";
 import { PriceNews } from "../components2";
 import { t } from "../i18n";
@@ -32,7 +34,13 @@ function Locked() {
 export default function Home() {
   const { user, tenant } = useAuth();
   const locked =
-    tenant && (tenant.status === "cancelled" || (tenant.status === "suspended" && (user?.role === "owner" || user?.role === "manager")));
+    tenant && (tenant.status === "cancelled" || (tenant.status === "suspended" && (user?.role === "owner" || user?.role === "manager" || user?.role === "supervisor")));
   if (locked) return <Locked />;
+  if (user?.role === "supervisor" && !hasScreen(user, "today")) {
+    // a supervisor's home is their shift, or else the first screen ticked for them
+    if (hasScreen(user, "shift")) return <><PriceNews /><Shift /></>;
+    const first = supervisorNav(user, true).find(([to]) => to !== "/");
+    return <Navigate to={first ? first[0] : "/settings"} replace />;
+  }
   return <><PriceNews />{user?.role === "attendant" ? <Shift /> : <Dashboard />}</>;
 }

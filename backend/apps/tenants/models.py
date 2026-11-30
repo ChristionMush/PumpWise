@@ -81,6 +81,8 @@ class Tenant(UUIDModel, SoftDeleteModel):
     # Low stock is raised only when every tank of a fuel at a station is low on its own (each at or below a quarter of
     # its capacity, or its reserve), as one critical alert (insights/alerts.py). Off: the fuel's days of stock left, as before.
     low_stock_every_tank = models.BooleanField(default=False)
+    # The owner and managers can add site supervisors, each seeing only the screens chosen for them (accounts/permissions.py).
+    site_supervisors = models.BooleanField(default=False)
     # Demo and trial businesses (Phase 12): never send real SMS/WhatsApp/email, use the billing sandbox, and are the
     # only tenants the demo loader may ever wipe and reload. A trial expires (suspended), then is removed if not converted.
     is_demo = models.BooleanField(default=False)

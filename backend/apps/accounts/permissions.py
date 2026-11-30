@@ -14,7 +14,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from .models import Role
 
-O, M, A, P = Role.OWNER, Role.MANAGER, Role.ATTENDANT, Role.PLATFORM_ADMIN
+O, M, A, P, S = Role.OWNER, Role.MANAGER, Role.ATTENDANT, Role.PLATFORM_ADMIN, Role.SUPERVISOR
 
 CAPABILITIES = {
     # control plane (Tendeka & Elichi)
@@ -47,10 +47,33 @@ CAPABILITIES = {
     "view_dashboard": {O, M},
     "manage_alerts": {O, M},
     "onboarding": {O, M},
+    "edit_prices": {O, M},  # change fuel prices (the Prices screen)
+    "see_all_expenses": {O, M},  # every expense at one's stations; without it, only one's own
+    "set_supervisor_screens": {O, M},  # choose a site supervisor's screens (managers: supervisors at their own station)
+    "work_pumps": {A},  # be a person on a shift: start, hand in cash, end (supervisors with the "shift" screen too)
 }
 
+# Site supervisors (module "site_supervisors"): the owner or a manager ticks the screens each one sees. A screen gives
+# what a manager can do on it. Owner-only things (people's details and passwords, settings, billing, audit, exports,
+# import) are never on the list.
+SCREENS = {
+    "today": ("Today", "The dashboard: sales, stock and what needs attention.", {"view_dashboard"}),
+    "dips": ("Dip & delivery", "Record dips and deliveries, close the day, dip history, tank levels.",
+             {"tank_records", "view_tank_levels", "view_reconciliation"}),
+    "reports": ("Reports", "Daily sales, per pump, per attendant, cash.", {"view_reports"}),
+    "alerts": ("Alerts", "See and resolve alerts.", {"manage_alerts"}),
+    "approvals": ("Approvals", "Approve or send back ends of shift, answer undo requests.", {"approve_shift_end", "allow_undo", "see_all_shifts"}),
+    "expenses": ("Expenses", "See every expense at their stations.", {"see_all_expenses"}),
+    "pumps": ("Pumps", "Give pumps to attendants, swap them, run shifts for attendants.", {"manage_shift", "see_all_shifts"}),
+    "prices": ("Prices", "Change fuel prices.", {"edit_prices"}),
+    "setup": ("Setup", "Tanks, pumps, nozzles, dip charts.", {"edit_setup", "view_tank_levels"}),
+    "shift": ("Work a shift", "Work pumps like an attendant: start, enter meters and cash, end.", {"work_pumps"}),
+    "team": ("Team", "Add attendants to their station.", {"add_attendants", "view_users", "staff_my_station"}),
+}
+SUPERVISOR_BASE = {"view_setup", "record_shift"}  # every supervisor: their stations, prices, and the shift records screens read
+
 # When a tenant is suspended these roles are locked behind "pay to reactivate"; attendants keep recording.
-LOCKED_WHEN_SUSPENDED = {O, M}
+LOCKED_WHEN_SUSPENDED = {O, M, S}
 
 # Never sent to an attendant, wherever they appear in a response.
 TANK_FIELDS = {"tanks", "tank_levels", "last_litres", "current_litres", "level_pct", "capacity_litres", "reserve_litres",
@@ -60,7 +83,37 @@ TANK_FIELDS = {"tanks", "tank_levels", "last_litres", "current_litres", "level_p
 def can(user, capability):
     if capability not in CAPABILITIES:
         raise KeyError(f"Unknown capability '{capability}'")
-    return bool(user and getattr(user, "is_authenticated", False) and user.role in CAPABILITIES[capability])
+    if not (user and getattr(user, "is_authenticated", False)):
+        return False
+    if user.role == S:
+        return capability in supervisor_capabilities(user)
+    return user.role in CAPABILITIES[capability]
+
+
+def supervisor_capabilities(user):
+    """What a site supervisor may do: their ticked screens, while their business has the "site_supervisors" module."""
+    from apps.tenants import modules
+
+    if not (user.tenant_id and modules.of(user.tenant).site_supervisors):
+        return frozenset()
+    caps = set(SUPERVISOR_BASE)
+    for key in user.screens or ():
+        if key in SCREENS:
+            caps |= SCREENS[key][2]
+    return frozenset(caps)
+
+
+def valid_screens(keys):
+    """The screen keys as saved: known ones only, in the order of SCREENS. Raises ValueError naming unknown ones."""
+    unknown = [k for k in keys if k not in SCREENS]
+    if unknown:
+        raise ValueError(f"Unknown screen: {', '.join(map(str, unknown))}.")
+    return [k for k in SCREENS if k in set(keys)]
+
+
+def works_pumps(user):
+    """Someone who sells fuel on a shift themselves: an attendant, or a site supervisor with the "shift" screen."""
+    return can(user, "work_pumps")
 
 
 def require(user, capability, message=None):
@@ -83,13 +136,14 @@ def strip_restricted(user, data):
     return data
 
 
-def Allow(capability, *, read=None):  # noqa: N802 - reads like a class at the use site
-    """DRF permission class: `capability` for every method, or `read` for GET/HEAD/OPTIONS when given."""
+def Allow(capability, *, read=None, also=()):  # noqa: N802 - reads like a class at the use site
+    """DRF permission class: `capability` for every method, or `read` for GET/HEAD/OPTIONS when given. `also`: other
+    capabilities that each let the caller in too (a view that two screens read)."""
 
     class _Allow(BasePermission):
         def has_permission(self, request, view):
             cap = read if (read and request.method in SAFE_METHODS) else capability
-            return can(request.user, cap)
+            return any(can(request.user, c) for c in (cap, *also))
 
     _Allow.__name__ = f"Allow_{capability}"
     return _Allow
@@ -98,7 +152,6 @@ def Allow(capability, *, read=None):  # noqa: N802 - reads like a class at the u
 # Named classes kept for existing views.
 IsPlatformAdmin = Allow("platform")
 IsOwner = Allow("owner")
-IsOwnerOrManager = Allow("view_dashboard")
 IsTenantUser = Allow("record_shift")
 OwnerWriteManagerRead = Allow("manage_users", read="view_users")
 TankRecords = Allow("tank_records")

@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
-from apps.accounts.permissions import Allow, IsOwner, IsOwnerOrManager, IsTenantUser, TankRecords, can, require
+from apps.accounts.permissions import Allow, IsOwner, IsTenantUser, TankRecords, can, require, works_pumps
 from apps.audit import services as audit
 from apps.stations.access import scope, visible_station_ids
 from apps.stations.models import FuelPrice, Pump, Station, StationAssignment, Tank
@@ -165,7 +165,8 @@ def _station_staff(station):
     here = set(StationAssignment.objects.filter(station=station).values_list("user_id", flat=True))
     on = set(ShiftAttendant.objects.filter(shift__station=station, shift__status=Shift.Status.OPEN, left_at__isnull=True).values_list("user_id", flat=True))
     return [{"id": str(u.pk), "name": u.full_name, "on_shift": u.pk in on}
-            for u in User.objects.filter(role=Role.ATTENDANT, is_active=True) if u.pk not in limited or u.pk in here]
+            for u in User.objects.filter(role__in=(Role.ATTENDANT, Role.SUPERVISOR), is_active=True)
+            if (u.pk not in limited or u.pk in here) and works_pumps(u)]
 
 
 class PrefillView(APIView):
@@ -451,7 +452,7 @@ class ShiftCheckpointView(APIView):
 
 
 class ShiftReviewView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_shift")]
 
     def post(self, request, pk):
         shift = _get_shift(request, pk)
@@ -716,7 +717,7 @@ class SyncView(APIView):
 class SyncRejectedView(APIView):
     """Entries the server could not apply, for a manager to look at."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("see_all_shifts")]
 
     def get(self, request):
         rows = SyncOperation.objects.filter(status="rejected").select_related("user").order_by("-created_at")[:100]
@@ -926,7 +927,7 @@ class ExpenseView(APIView):
 
     def get(self, request):
         qs = scope(Expense.objects.select_related("station", "recorded_by"), request.user)
-        if not can(request.user, "view_reports"):
+        if not can(request.user, "see_all_expenses"):
             qs = qs.filter(recorded_by=request.user)
         if request.query_params.get("station"):
             qs = qs.filter(station_id=request.query_params["station"])

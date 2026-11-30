@@ -151,7 +151,7 @@ def to_review():
     """The owner's "To review" list: write-offs waiting for approval, and a manager's resolutions not yet accepted."""
     from django.db.models import Q
 
-    return Alert.objects.filter(Q(status=AWAITING) | Q(status=RESOLVED, reviewed_at__isnull=True, resolved_by__role=Role.MANAGER))
+    return Alert.objects.filter(Q(status=AWAITING) | Q(status=RESOLVED, reviewed_at__isnull=True, resolved_by__role__in=(Role.MANAGER, Role.SUPERVISOR)))
 
 
 # ---- the hourly job: patterns, reminders, escalation -----------------------------------------------------------
@@ -227,7 +227,7 @@ def summary_lines(day):
 
     lines = []
     start, end = tradingday.bounds(None, day)  # the trading day, 21:00 to 21:00
-    done = AlertEvent.objects.filter(kind__in=["resolved", "submitted_for_approval"], actor__role=Role.MANAGER,
+    done = AlertEvent.objects.filter(kind__in=["resolved", "submitted_for_approval"], actor__role__in=(Role.MANAGER, Role.SUPERVISOR),
                                      created_at__gt=start, created_at__lte=end).select_related("alert")
     if done:
         counts = {}

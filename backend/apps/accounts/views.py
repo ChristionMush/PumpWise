@@ -3,6 +3,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import (
     AuthenticationFailed,
     PermissionDenied,
@@ -18,7 +19,7 @@ from apps.core.db import clear_db_context, set_db_context
 
 from .authentication import FAILED, set_context_for_user, user_from_claims
 from .models import Role, User
-from .permissions import TeamPermission, can
+from .permissions import SCREENS, Allow, TeamPermission, can
 from .serializers import (
     ChangePasswordSerializer,
     LoginSerializer,
@@ -32,7 +33,7 @@ from .utils import normalize_identifier
 
 # Verifying a password for an unknown user costs the same as for a known one (no timing oracle).
 _DUMMY_HASH = make_password("not-a-real-password")
-AUDITED_USER_FIELDS = ("full_name", "email", "phone", "role", "is_active", "preferred_language")
+AUDITED_USER_FIELDS = ("full_name", "email", "phone", "role", "is_active", "preferred_language", "screens")
 
 
 def _branding():
@@ -162,8 +163,11 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         by_manager = not can(request.user, "manage_users")
-        if by_manager and serializer.validated_data["role"] != Role.ATTENDANT:
-            raise PermissionDenied("Managers add attendants. The owner adds managers.")
+        role = serializer.validated_data["role"]
+        if role == Role.SUPERVISOR:
+            _require_supervisors_on(request.user)
+        if by_manager and not (role == Role.ATTENDANT or (role == Role.SUPERVISOR and can(request.user, "set_supervisor_screens"))):
+            raise PermissionDenied("Managers add attendants and site supervisors. The owner adds managers.")
         try:
             with transaction.atomic():  # savepoint: a duplicate must not poison the request transaction
                 user = serializer.save(tenant_id=request.user.tenant_id)
@@ -189,6 +193,8 @@ class UserViewSet(viewsets.ModelViewSet):
         before = audit.snapshot(user, AUDITED_USER_FIELDS)
         serializer = self.get_serializer(user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get("role") == Role.SUPERVISOR and user.role != Role.SUPERVISOR:
+            _require_supervisors_on(request.user)
         try:
             with transaction.atomic():
                 user = serializer.save()
@@ -211,8 +217,46 @@ class UserViewSet(viewsets.ModelViewSet):
         audit.log("user_deleted", actor=request.user, obj=user, request=request)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @action(detail=False, methods=["get"], url_path="screens", permission_classes=[Allow("set_supervisor_screens")])
+    def screen_catalog(self, request):
+        """The screens a site supervisor can be given, for the Team screen's tick boxes."""
+        return Response([{"key": k, "label": label, "help": help_} for k, (label, help_, _caps) in SCREENS.items()])
+
+    @action(detail=True, methods=["post"], url_path="screens", permission_classes=[Allow("set_supervisor_screens")])
+    def set_screens(self, request, pk=None):
+        """Change a site supervisor's screens: the owner for anyone, a manager for supervisors at their own station only."""
+        from apps.stations.access import visible_station_ids
+        from apps.stations.models import StationAssignment
+
+        from .serializers import _ScreensMixin
+
+        target = self.get_object()
+        if target.role != Role.SUPERVISOR:
+            raise ValidationError({"detail": "Only a site supervisor has screens to choose."})
+        if not can(request.user, "manage_users"):
+            mine = set(visible_station_ids(request.user) or [])
+            theirs = set(StationAssignment.objects.filter(user=target).values_list("station_id", flat=True))
+            if not theirs or not theirs <= mine:
+                raise PermissionDenied("You can change the screens of supervisors at your own station only.")
+        screens = _ScreensMixin().validate_screens(request.data.get("screens"))
+        if not screens:
+            raise ValidationError({"screens": "Tick at least one screen for the supervisor."})
+        before = target.screens
+        target.screens = screens
+        target.save(update_fields=["screens", "updated_at"])
+        audit.log("supervisor_screens_set", actor=request.user, obj=target, changes={"screens": [before, screens]}, request=request)
+        return Response(UserSerializer(target).data)
+
     def _guard_target(self, target):
         # Owners manage managers and attendants. Other owners are only changeable by the platform,
         # which also guarantees a tenant can never lose its last owner through this API.
         if target.role == Role.OWNER and target.pk != self.request.user.pk:
             raise PermissionDenied("Owners cannot modify other owners.")
+
+
+def _require_supervisors_on(user):
+    """Site supervisors exist only where the business has the module "site_supervisors"."""
+    from apps.tenants import modules
+
+    if not (user.tenant_id and modules.of(user.tenant).site_supervisors):
+        raise ValidationError({"role": "Site supervisors are not switched on for this business. Ask PumpWise to turn them on."})

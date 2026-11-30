@@ -2,7 +2,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsOwnerOrManager, IsPlatformAdmin
+from apps.accounts.permissions import Allow, IsPlatformAdmin
 from apps.audit import services as audit
 from apps.core.db import tenant_scope
 from apps.tenants.services import get_settings
@@ -11,7 +11,7 @@ from .checklist import MANUAL_FLAGS, build_checklist
 
 
 class ChecklistView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("onboarding")]
 
     def get(self, request):
         return Response(build_checklist(request.user.tenant_id))
@@ -20,7 +20,7 @@ class ChecklistView(APIView):
 class FlagView(APIView):
     """Tick off a manual step (e.g. 'QR codes printed')."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("onboarding")]
 
     def post(self, request):
         key, value = request.data.get("key"), bool(request.data.get("value", True))

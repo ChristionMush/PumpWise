@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsOwner, IsOwnerOrManager, IsPlatformAdmin
+from apps.accounts.permissions import Allow, IsOwner, IsPlatformAdmin
 from apps.audit import services as audit
 from apps.core.db import set_db_context
 from apps.stations.models import Station
@@ -152,7 +152,7 @@ class PlatformPaymentListView(ListAPIView):
 class BillingStatusView(APIView):
     """What the owner/manager sees: banner, subscription, recent payments. Works while locked out."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_billing")]
 
     def get(self, request):
         sub = Subscription.objects.filter(tenant_id=request.user.tenant_id).first()

@@ -4,7 +4,7 @@ from rest_framework import serializers
 from .models import Role, User
 from .utils import normalize_email, normalize_phone
 
-ASSIGNABLE_ROLES = [Role.MANAGER, Role.ATTENDANT]
+ASSIGNABLE_ROLES = [Role.MANAGER, Role.ATTENDANT, Role.SUPERVISOR]
 
 
 class LoginSerializer(serializers.Serializer):
@@ -22,13 +22,25 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "tenant_id", "role", "full_name", "email", "phone", "preferred_language", "is_active", "must_change_password", "last_login", "created_at",
-                  "station_ids"]
+                  "station_ids", "screens"]
         read_only_fields = fields
 
     def get_station_ids(self, obj):
         from apps.stations.models import StationAssignment
 
         return [str(i) for i in StationAssignment.objects.filter(user_id=obj.pk).values_list("station_id", flat=True)]
+
+
+class _ScreensMixin:
+    def validate_screens(self, value):
+        from .permissions import valid_screens
+
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Choose screens as a list.")
+        try:
+            return valid_screens(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
 
 
 class _ContactMixin:
@@ -44,7 +56,7 @@ class _ContactMixin:
         return phone
 
 
-class UserCreateSerializer(_ContactMixin, serializers.ModelSerializer):
+class UserCreateSerializer(_ScreensMixin, _ContactMixin, serializers.ModelSerializer):
     role = serializers.ChoiceField(choices=ASSIGNABLE_ROLES)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     email = serializers.EmailField(required=False, allow_null=True, allow_blank=True)
@@ -52,7 +64,7 @@ class UserCreateSerializer(_ContactMixin, serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["full_name", "email", "phone", "role", "password", "preferred_language"]
+        fields = ["full_name", "email", "phone", "role", "password", "preferred_language", "screens"]
 
     def validate_password(self, value):
         validate_password(value)
@@ -63,6 +75,10 @@ class UserCreateSerializer(_ContactMixin, serializers.ModelSerializer):
         attrs["phone"] = attrs.get("phone") or None
         if not attrs["email"] and not attrs["phone"]:
             raise serializers.ValidationError("Provide an email or a phone number.")
+        if attrs["role"] != Role.SUPERVISOR:
+            attrs["screens"] = []
+        elif not attrs.get("screens"):
+            raise serializers.ValidationError({"screens": "Tick at least one screen for the supervisor."})
         return attrs
 
     def create(self, validated):
@@ -70,7 +86,7 @@ class UserCreateSerializer(_ContactMixin, serializers.ModelSerializer):
         return User.objects.create_user(**validated)
 
 
-class UserUpdateSerializer(_ContactMixin, serializers.ModelSerializer):
+class UserUpdateSerializer(_ScreensMixin, _ContactMixin, serializers.ModelSerializer):
     role = serializers.ChoiceField(choices=ASSIGNABLE_ROLES, required=False)
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
     email = serializers.EmailField(required=False, allow_null=True, allow_blank=True)
@@ -78,7 +94,7 @@ class UserUpdateSerializer(_ContactMixin, serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["full_name", "email", "phone", "role", "is_active", "password", "preferred_language"]
+        fields = ["full_name", "email", "phone", "role", "is_active", "password", "preferred_language", "screens"]
 
     def validate_password(self, value):
         validate_password(value)
@@ -96,6 +112,10 @@ class UserUpdateSerializer(_ContactMixin, serializers.ModelSerializer):
         phone = attrs.get("phone", instance.phone) or None
         if not email and not phone:
             raise serializers.ValidationError("A user needs an email or a phone number.")
+        if attrs.get("role", instance.role) != Role.SUPERVISOR:
+            attrs["screens"] = []
+        elif not attrs.get("screens", instance.screens):
+            raise serializers.ValidationError({"screens": "Tick at least one screen for the supervisor."})
         return attrs
 
     def update(self, instance, validated):

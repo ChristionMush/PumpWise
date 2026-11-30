@@ -10,6 +10,7 @@ class Role(models.TextChoices):
     OWNER = "owner", "Owner"
     MANAGER = "manager", "Manager"
     ATTENDANT = "attendant", "Attendant"
+    SUPERVISOR = "supervisor", "Site supervisor"  # sees only the screens in User.screens (accounts/permissions.SCREENS)
 
 
 class UserManager(BaseUserManager.from_queryset(SoftDeleteQuerySet)):
@@ -52,6 +53,8 @@ class User(UUIDModel, SoftDeleteModel, AbstractBaseUser):
     token_version = models.PositiveIntegerField(default=0)
     # Set when staff hand out a temporary password; every API call except change-password/me/logout is refused until changed.
     must_change_password = models.BooleanField(default=False)
+    # Site supervisors only: the screens the owner or a manager ticked for them (keys of permissions.SCREENS).
+    screens = models.JSONField(default=list, blank=True)
 
     objects = UserManager()
     all_objects = AllUsersManager()

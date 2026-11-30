@@ -37,6 +37,7 @@ Shifts with meter numbers and cash hand-in · shift-end approval and undo reques
 | 5 | **Day close** | pick one | Manager closes from 21:00 · At the 07:00 change · At the 18:00 change | Manager from 21:00 | At the evening handover (18:00 setting) | | `close_day_at_change` |
 | 6 | **Start before approval** | on/off | | off | on | | `start_before_approval` |
 | 7 | **Low stock only when every tank is low** | on/off | | off | on | | `low_stock_every_tank` |
+| 8 | **Site supervisors** | on/off | | off | off | | `site_supervisors` |
 
 Notes:
 - Module 1 is the only one that has to be settled before the first shift. Changing it is refused while a shift is open, because it moves the stations. The others take effect straight away: a station open day and night nearly always has a shift open, so the same guard would block them for good.
@@ -58,6 +59,12 @@ Notes:
   itself once a tank has fuel again. Off: the fuel's days of stock left, as before. On in Mark 2 (migration 0023 updates
   the saved Mark 2), off in Mark 1. Wanted for PESNAT (2026-11-18): ticked on its business page after the deploy.
 - Module 4 deliberately breaks rule 11 (attendants never see tank litres). That's why it stays off unless chosen.
+- Module 8 (added 2026-11-30): the owner and managers can add **site supervisors** and tick which screens each one
+  sees (accounts/permissions.SCREENS: Today, Dip & delivery, Reports, Alerts, Approvals, Expenses, Pumps, Prices, Setup,
+  Work a shift, Team). A ticked screen gives what a manager can do there; owner-only things (people's details and
+  passwords, settings, billing, audit, exports, import) are never on the list. A manager adds supervisors to their own
+  station and changes the screens only of supervisors there. A supervisor who works shifts never approves their own end.
+  Off: supervisors keep their accounts but reach nothing. Off in both Marks; ticked per business on its platform page.
 
 ## Wanted but not built yet
 

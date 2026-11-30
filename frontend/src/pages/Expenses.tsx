@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { hasScreen } from "../screens";
 import { ErrorNote } from "../components";
 import { enqueue, uuid } from "../offline";
 import { loadPrefill, type StationInfo } from "./Shift";
@@ -44,7 +45,7 @@ export default function Expenses() {
     setTimeout(() => void loadRows(), 1500); // after the phone has sent it
   };
 
-  const own = user?.role === "attendant";
+  const own = !hasScreen(user, "expenses"); // attendants, and supervisors without the Expenses screen, see their own
   const total = (rows ?? []).reduce<Record<string, number>>((t, r) => ({ ...t, [r.currency]: (t[r.currency] ?? 0) + Number(r.amount) }), {});
   return (
     <>

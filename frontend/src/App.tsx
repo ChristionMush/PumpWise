@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
+import { hasScreen, supervisorNav, type Screen } from "./screens";
 import { useAuth, useModule } from "./auth";
 import { Footer } from "./components";
 import { SyncBadge, Tutorial } from "./components2";
@@ -76,9 +77,10 @@ function Shell({ children }: { children: ReactNode }) {
   const name = branding?.display_name || tenant?.name || t("appName");
   const base = user ? NAV[user.role] : undefined;
   // attendants add their expenses at the end of their shift; managers and owners record theirs on the Expenses screen
-  const nav = base && expenses && user?.role !== "attendant" ? withExpenses(base) : base;
-  const alertCount = useAlertCount(user?.role === "owner" || user?.role === "manager");
-  const approvalCount = useApprovalCount(user?.role === "owner" || user?.role === "manager");
+  const nav = user?.role === "supervisor" ? supervisorNav(user, Boolean(expenses))
+    : base && expenses && user?.role !== "attendant" ? withExpenses(base) : base;
+  const alertCount = useAlertCount(hasScreen(user, "alerts"));
+  const approvalCount = useApprovalCount(hasScreen(user, "approvals"));
   const counts: Record<string, number> = { "/alerts": alertCount, "/approvals": approvalCount };
   return (
     <div className="app">
@@ -99,7 +101,8 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Private({ children, platform = false, managers = false }: { children: ReactNode; platform?: boolean; managers?: boolean }) {
+/** `managers`: owners and managers only. `screen`: owners, managers, and site supervisors given that screen. */
+function Private({ children, platform = false, managers = false, screen }: { children: ReactNode; platform?: boolean; managers?: boolean; screen?: Screen }) {
   const { user, loading } = useAuth();
   const { pathname } = useLocation();
   if (loading) return <p className="center muted">{t("common.loading")}</p>;
@@ -107,6 +110,7 @@ function Private({ children, platform = false, managers = false }: { children: R
   if (user.must_change_password && pathname !== "/change-password") return <Navigate to="/change-password" replace />;
   if (platform && user.role !== "platform_admin") return <Navigate to="/" replace />;
   if (managers && user.role !== "owner" && user.role !== "manager") return <Navigate to="/" replace />;
+  if (screen && !hasScreen(user, screen)) return <Navigate to="/" replace />;
   return <Shell>{children}</Shell>;
 }
 
@@ -118,16 +122,16 @@ export default function App() {
       <Route path="/change-password" element={<Private><ChangePassword /></Private>} />
       <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
       <Route path="/shift" element={<Private><Shift /></Private>} />
-      <Route path="/dip" element={<Private managers><Dip /></Private>} />
-      <Route path="/dip-history" element={<Private managers><DipHistory /></Private>} />
+      <Route path="/dip" element={<Private screen="dips"><Dip /></Private>} />
+      <Route path="/dip-history" element={<Private screen="dips"><DipHistory /></Private>} />
       <Route path="/expenses" element={<Private><Expenses /></Private>} />
-      <Route path="/pumps" element={<Private managers><Pumps /></Private>} />
-      <Route path="/reports" element={<Private><Reports /></Private>} />
+      <Route path="/pumps" element={<Private screen="pumps"><Pumps /></Private>} />
+      <Route path="/reports" element={<Private screen="reports"><Reports /></Private>} />
       <Route path="/day-log" element={<Private managers><DayLog /></Private>} />
-      <Route path="/alerts" element={<Private><Alerts /></Private>} />
-      <Route path="/approvals" element={<Private managers><Approvals /></Private>} />
-      <Route path="/prices" element={<Private><Prices /></Private>} />
-      <Route path="/setup" element={<Private><Setup /></Private>} />
+      <Route path="/alerts" element={<Private screen="alerts"><Alerts /></Private>} />
+      <Route path="/approvals" element={<Private screen="approvals"><Approvals /></Private>} />
+      <Route path="/prices" element={<Private screen="prices"><Prices /></Private>} />
+      <Route path="/setup" element={<Private screen="setup"><Setup /></Private>} />
       <Route path="/settings" element={<Private><Settings /></Private>} />
       <Route path="/import" element={<Private><Import /></Private>} />
       <Route path="/platform" element={<Private platform><PlatformTenants /></Private>} />

@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role
-from apps.accounts.permissions import Allow, IsOwnerOrManager, SetupPermission, can, require
+from apps.accounts.permissions import Allow, SetupPermission, can, require
 from apps.audit import services as audit
 
 from . import services
@@ -207,7 +207,7 @@ class NozzleViewSet(SetupViewSet):
 class FuelPriceView(APIView):
     """GET: price history (filter station, fuel_type). POST: set a new price (owner/manager). Old rows are never edited."""
 
-    permission_classes = [SetupPermission]
+    permission_classes = [Allow("edit_prices", read="view_setup")]
 
     def get(self, request):
         qs = scope(FuelPrice.objects.select_related("fuel_type", "created_by").all(), request.user)
@@ -290,13 +290,13 @@ class StationAssignmentView(APIView):
 
     One manager per station: a manager runs one station, and a station has at most one manager."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("staff_my_station", read="view_users")]
 
     def _user(self, pk):
         from apps.accounts.models import User
 
         user = User.objects.filter(pk=pk).first()
-        if not user or user.role not in (Role.MANAGER, Role.ATTENDANT):
+        if not user or user.role not in (Role.MANAGER, Role.ATTENDANT, Role.SUPERVISOR):
             raise NotFound()
         return user
 
@@ -331,8 +331,8 @@ class StationAssignmentView(APIView):
     def _for_manager(self, manager, user, wanted):
         """A manager decides only whether an attendant works at their own station(s); the attendant's other stations
         stay as they are. Returns the attendant's full list of stations to save."""
-        if user.role != Role.ATTENDANT:
-            raise PermissionDenied("Managers choose attendants for their station. The owner places managers.")
+        if user.role not in (Role.ATTENDANT, Role.SUPERVISOR):
+            raise PermissionDenied("Managers choose attendants and supervisors for their station. The owner places managers.")
         mine = {s.pk for s in scope(Station.objects.all(), manager, "id")}
         if any(s.pk not in mine for s in wanted):
             raise PermissionDenied("You can only add people to your own station.")

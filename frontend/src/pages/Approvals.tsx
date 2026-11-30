@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
+import { hasScreen } from "../screens";
 import { Badge, ErrorNote } from "../components";
 import { EndDetails, type HeldStage } from "./HeldEnd";
 
@@ -39,7 +40,7 @@ export default function Approvals() {
     setEnds(e); setUndos(u); setLog(l);
   };
   useEffect(() => { void load().catch((e) => setError(errorMessage(e))); }, []);
-  if (user?.role !== "owner" && user?.role !== "manager") return <Navigate to="/" replace />;
+  if (!hasScreen(user, "approvals")) return <Navigate to="/" replace />;
 
   const act = async (path: string, body: unknown, message: string) => {
     try { await api(path, { method: "POST", body }); setOk(message); setError(null); setSending(null); await load(); } catch (e) { setError(errorMessage(e)); }

@@ -235,10 +235,17 @@ def get_end(user, pk):
 
 # ---- the manager --------------------------------------------------------------------------------------------------
 
+def not_own(user, person_id):
+    """A site supervisor who also works shifts never approves, receives or answers for their own: someone else does."""
+    if person_id == user.pk:
+        raise PermissionDenied("Someone else approves your own end of shift.")
+
+
 def approve(*, user, row, note="", request=None):
     """Approve an end of shift. When something on it is flagged (end_summary checks: a big cash difference, a number
     below the start, ...), the manager says why it is approved anyway; the reason is kept with it and in the log."""
     require(user, "approve_shift_end", "Only a manager or the owner approves the end of a shift.")
+    not_own(user, row.user_id)
     if row.approval != APPROVAL.PENDING:
         raise ValidationError({"detail": "This end of shift is not waiting for approval."})
     note = (note or "").strip()
@@ -262,6 +269,7 @@ def approve(*, user, row, note="", request=None):
 def receive_cash(*, user, row, request=None):
     """The manager (or the owner) took the attendant's cash in hand: who and when is kept on the end and in the log."""
     require(user, "approve_shift_end", "Only a manager or the owner receives the cash.")
+    not_own(user, row.user_id)
     if row.cash_received_at is not None:
         return row  # already received (a second tap, a retry, or approved already)
     if row.cash_submitted_at is None:
@@ -276,6 +284,7 @@ def receive_cash(*, user, row, request=None):
 
 def send_back(*, user, row, note, request=None):
     require(user, "approve_shift_end", "Only a manager or the owner sends an end of shift back.")
+    not_own(user, row.user_id)
     note = (note or "").strip()
     if not note:
         raise ValidationError({"note": "Say what needs fixing, for example: recount the cash."})
@@ -388,6 +397,7 @@ def _tell_owner(req):
 
 def decide_undo(*, user, req, allow, note="", request=None):
     require(user, "allow_undo", "Only a manager or the owner allows an undo.")
+    not_own(user, req.attendant.user_id)
     if not scope(Shift.objects.filter(pk=req.shift_id), user).exists():  # a manager answers for their own stations
         raise NotFound("Request not found.")
     if req.status != STATUS.PENDING:

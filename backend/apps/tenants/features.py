@@ -81,6 +81,19 @@ def set_expenses(*, tenant, on, actor=None, request=None):
         audit.log("tenant_expenses_set", actor=actor, tenant_id=tenant.id, obj=tenant, request=request, changes={"expenses_enabled": [before, tenant.expenses_enabled]})
 
 
+def set_site_supervisors(*, tenant, on, actor=None, request=None):
+    """Let the owner and managers add site supervisors (module "site_supervisors"). Off: supervisors already added keep
+    their accounts and screens but can reach nothing until it is on again (accounts/permissions.can)."""
+    if tenant.site_supervisors == bool(on):
+        return
+    with transaction.atomic(), tenant_scope(tenant.id):
+        before = tenant.site_supervisors
+        tenant.site_supervisors = bool(on)
+        tenant.save(update_fields=["site_supervisors", "updated_at"])
+        audit.log("tenant_site_supervisors_set", actor=actor, tenant_id=tenant.id, obj=tenant, request=request,
+                  changes={"site_supervisors": [before, tenant.site_supervisors]})
+
+
 SHIFT_OPTIONS = ("attendants_pick_pumps", "dip_at_shift_end", "attendants_see_dip_litres", "close_day_at_change", "start_before_approval",
                   "low_stock_every_tank")
 
@@ -173,3 +186,5 @@ def apply_modules(*, tenant, values, actor=None, request=None):
         if "expenses_enabled" in target:
             set_expenses(tenant=tenant, on=target["expenses_enabled"], actor=actor, request=request)
         set_shift_options(tenant=tenant, changes={k: target[k] for k in SHIFT_OPTIONS if k in target}, actor=actor, request=request)
+        if "site_supervisors" in target:
+            set_site_supervisors(tenant=tenant, on=target["site_supervisors"], actor=actor, request=request)

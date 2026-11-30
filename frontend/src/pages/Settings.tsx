@@ -1,27 +1,53 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
-import { useAuth } from "../auth";
+import { useAuth, useModule } from "../auth";
 import { ErrorNote, PasswordInput } from "../components";
+import { hasScreen } from "../screens";
 
 interface SupportRow { at: string; who: string; what: string }
+interface ScreenOption { key: string; label: string; help: string }
+
+/** Tick boxes for a site supervisor's screens (the list comes from the server: accounts/permissions.SCREENS). */
+function ScreenPicker({ catalog, value, onChange, name }: { catalog: ScreenOption[]; value: string[]; onChange: (v: string[]) => void; name: string }) {
+  return (
+    <fieldset className="screens" aria-label={`Screens for ${name}`}>
+      <legend>Screens they can open</legend>
+      {catalog.map((sc) => (
+        <label key={sc.key} className="row gap">
+          <input type="checkbox" checked={value.includes(sc.key)}
+            onChange={(e) => onChange(e.target.checked ? [...value, sc.key] : value.filter((k) => k !== sc.key))} />
+          <span>{sc.label} <span className="muted small">{sc.help}</span></span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 export default function Settings() {
   const { user } = useAuth();
   const owner = user?.role === "owner";
+  const team = hasScreen(user, "team"); // owners, managers, and supervisors given the Team screen
+  // the owner and managers add site supervisors and choose their screens, where the business has them
+  const setsScreens = Boolean(useModule("site_supervisors")) && (owner || user?.role === "manager");
+  const [catalog, setCatalog] = useState<ScreenOption[]>([]);
+  const [editScreens, setEditScreens] = useState<{ id: string; screens: string[] } | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the team member being edited
   const [s, setS] = useState<any>(null);
   const [exports, setExports] = useState<any[]>([]);
   const [support, setSupport] = useState<SupportRow[]>([]); // what PumpWise staff looked at or changed
   const [users, setUsers] = useState<any[]>([]);
   const [stations, setStations] = useState<any[]>([]);
-  const [nu, setNu] = useState({ full_name: "", phone: "", role: "attendant", password: "", station: "" });
+  const [nu, setNu] = useState({ full_name: "", phone: "", role: "attendant", password: "", station: "", screens: [] as string[] });
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // managers see the team (and their own account) only; the business settings and data exports are the owner's
   const load = async () => {
-    const [c, d] = await Promise.all([api<any>("/api/users/"), api<any>("/api/stations/")]);
-    setUsers(c.results); setStations(d.results);
+    if (team) {
+      const [c, d] = await Promise.all([api<any>("/api/users/"), api<any>("/api/stations/")]);
+      setUsers(c.results); setStations(d.results);
+      if (setsScreens) setCatalog(await api<ScreenOption[]>("/api/users/screens/").catch(() => []));
+    }
     if (owner) {
       const [a, b, c2] = await Promise.all([api("/api/settings/"), api<any[]>("/api/exports/"), api<SupportRow[]>("/api/support-activity/").catch(() => [])]);
       setS(a); setExports(b); setSupport(Array.isArray(c2) ? c2 : []);
@@ -37,7 +63,7 @@ export default function Settings() {
   const download = async (id: string) => { const r = await api<{ url: string }>(`/api/exports/${id}/link/`, { method: "POST" }); window.location.href = r.url; };
   return (
     <>
-      <h1>{owner ? "Settings" : "Team"}</h1><ErrorNote message={error} />{msg && <p role="status" className="ok-note">{msg}</p>}
+      <h1>{owner ? "Settings" : team ? "Team" : "My account"}</h1><ErrorNote message={error} />{msg && <p role="status" className="ok-note">{msg}</p>}
       {owner && <section className="card form"><h2>Daily message to the owner</h2>
         {field("summary_phone", "Phone number")}
         <label>Send by<select value={s.summary_channel} onChange={(e) => setS({ ...s, summary_channel: e.target.value })}><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="none">Off</option></select></label>
@@ -47,21 +73,37 @@ export default function Settings() {
         {field("cash_variance_amount", "Cash difference above (amount)")}{field("cash_variance_pct", "or above (% of sales)")}
         {field("low_stock_days", "Low stock when days left is")}{field("refill_lead_days", "Order this many days before empty")}
         <button className="btn primary" onClick={wrap(() => api("/api/settings/", { method: "PATCH", body: { ...s, logo_url: undefined } }), "Saved.")}>Save settings</button></section>}
-      <section className="card form">{owner && <h2>Team</h2>}
+      {team && <section className="card form">{owner && <h2>Team</h2>}
         {users.map((u) => (
           <div key={u.id} className="member">
-          <div className="row between gap member-head"><span>{u.full_name}<br /><span className="muted small">{u.role} · {u.phone ?? u.email}</span></span>
+          <div className="row between gap member-head"><span>{u.full_name}<br /><span className="muted small">{u.role === "supervisor" ? "site supervisor" : u.role} · {u.phone ?? u.email}</span></span>
             {owner && editing !== u.id && <button type="button" className="link" onClick={() => setEditing(u.id)}>Edit</button>}
           </div>
+            {u.role === "supervisor" && editScreens?.id !== u.id && (
+              <p className="muted small">Screens: {(u.screens ?? []).map((k: string) => catalog.find((c) => c.key === k)?.label ?? k).join(", ") || "none"}
+                {setsScreens && <> · <button type="button" className="link" onClick={() => setEditScreens({ id: u.id, screens: u.screens ?? [] })}>Change screens</button></>}</p>
+            )}
+            {editScreens?.id === u.id && (
+              <div className="card form">
+                <ScreenPicker catalog={catalog} value={editScreens?.screens ?? []} onChange={(v) => setEditScreens({ id: u.id, screens: v })} name={u.full_name} />
+                <div className="row gap">
+                  <button type="button" className="btn primary" onClick={wrap(async () => {
+                    await api(`/api/users/${u.id}/screens/`, { method: "POST", body: { screens: editScreens?.screens ?? [] } });
+                    setEditScreens(null);
+                  }, `${u.full_name}: screens saved.`)}>Save screens</button>
+                  <button type="button" className="link" onClick={() => setEditScreens(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
             {/* managers: tick which attendants work at their own station(s); the owner places everyone */}
-            {!owner && u.role === "attendant" && stations.map((st) => (
+            {!owner && (u.role === "attendant" || u.role === "supervisor") && stations.map((st) => (
               <label key={st.id} className="row gap"><input type="checkbox" aria-label={`${u.full_name} works at ${st.name}`}
                 checked={!u.station_ids?.length || u.station_ids.includes(st.id)}
                 onChange={(e) => void wrap(() => api(`/api/users/${u.id}/stations/`, { method: "PUT", body: {
                   station_ids: stations.filter((x) => (x.id === st.id ? e.target.checked : !u.station_ids?.length || u.station_ids.includes(x.id))).map((x) => x.id) } }),
                 `${u.full_name}: ${e.target.checked ? "added to" : "taken off"} ${st.name}.`)()} />{st.name}</label>
             ))}
-            {owner && (u.role === "manager" || u.role === "attendant") && (
+            {owner && (u.role === "manager" || u.role === "attendant" || u.role === "supervisor") && (
               <select aria-label={`Station of ${u.full_name}`} value={u.station_ids?.length === 1 ? u.station_ids[0] : ""}
                 onChange={(e) => void wrap(() => setStation(u, e.target.value), `${u.full_name}: station saved.`)()}>
                 <option value="">{u.role === "manager" ? "No station yet" : u.station_ids?.length > 1 ? "Several stations" : "All stations"}</option>
@@ -72,26 +114,29 @@ export default function Settings() {
               </select>
             )}
           {owner && editing === u.id && (
-            <MemberEditor member={u} self={u.id === user?.id} onClose={() => setEditing(null)}
+            <MemberEditor member={u} self={u.id === user?.id} catalog={setsScreens ? catalog : []} onClose={() => setEditing(null)}
               onSaved={(text) => { setEditing(null); setMsg(text); setError(null); void load(); }} />
           )}
           </div>
         ))}
         <label>Name<input value={nu.full_name} onChange={(e) => setNu({ ...nu, full_name: e.target.value })} /></label>
         <label>Phone<input inputMode="tel" value={nu.phone} onChange={(e) => setNu({ ...nu, phone: e.target.value })} /></label>
-        {owner && <label>Role<select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}><option value="attendant">Attendant</option><option value="manager">Manager</option></select></label>}
+        {(owner || setsScreens) && <label>Role<select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>
+          <option value="attendant">Attendant</option>{owner && <option value="manager">Manager</option>}{setsScreens && <option value="supervisor">Site supervisor</option>}
+        </select></label>}
+        {nu.role === "supervisor" && <ScreenPicker catalog={catalog} value={nu.screens} onChange={(v) => setNu({ ...nu, screens: v })} name="the new supervisor" />}
         <label>Password<PasswordInput value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} autoComplete="new-password" /></label>
         {owner ? <label>Station<select value={nu.station} onChange={(e) => setNu({ ...nu, station: e.target.value })}>
           <option value="">{nu.role === "manager" ? "Choose later" : "All stations"}</option>
           {stations.map((st) => <option key={st.id} value={st.id} disabled={nu.role === "manager" && Boolean(managerOf(st.id))}>{st.name}{nu.role === "manager" && managerOf(st.id) ? ` (managed by ${managerOf(st.id).full_name})` : ""}</option>)}
         </select></label>
-          : <p className="muted">A new attendant works at your station. They choose their own password when they first sign in. Only the owner changes names, phone numbers or passwords.</p>}
+          : <p className="muted">A new {nu.role === "supervisor" ? "supervisor" : "attendant"} works at your station. They choose their own password when they first sign in. Only the owner changes names, phone numbers or passwords.</p>}
         <button className="btn" onClick={wrap(async () => {
           const { station, ...person } = nu;
-          const created = await api<any>("/api/users/", { method: "POST", body: { ...person, phone: person.phone || null } });
+          const created = await api<any>("/api/users/", { method: "POST", body: { ...person, phone: person.phone || null, screens: person.role === "supervisor" ? person.screens : [] } });
           if (owner && station) await setStation(created, station);
-          setNu({ full_name: "", phone: "", role: "attendant", password: "", station: "" });
-        }, "User added.")}>{owner ? "Add user" : "Add attendant"}</button></section>
+          setNu({ full_name: "", phone: "", role: "attendant", password: "", station: "", screens: [] });
+        }, "User added.")}>{owner ? "Add user" : setsScreens ? "Add person" : "Add attendant"}</button></section>}
       <section className="card form"><h2>Your account</h2>
         <p className="muted">Signed in as {user?.full_name}{user?.phone || user?.email ? ` (${user?.phone ?? user?.email})` : ""}.</p>
         <Link className="btn" to="/change-password">Change my password</Link></section>
@@ -109,8 +154,9 @@ export default function Settings() {
 
 /** Owner: change a team member's details, set a new password for them (they choose their own at their next sign-in),
  * or remove them. The owner changes their own password under "Your account", with their current password. */
-function MemberEditor({ member, self, onClose, onSaved }: { member: any; self: boolean; onClose: () => void; onSaved: (msg: string) => void }) {
+function MemberEditor({ member, self, catalog, onClose, onSaved }: { member: any; self: boolean; catalog: ScreenOption[]; onClose: () => void; onSaved: (msg: string) => void }) {
   const [form, setForm] = useState({ full_name: member.full_name ?? "", phone: member.phone ?? "", email: member.email ?? "", role: member.role, password: "" });
+  const [screens, setScreens] = useState<string[]>(member.screens ?? []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: any) => setForm({ ...form, [k]: e.target.value });
@@ -121,6 +167,7 @@ function MemberEditor({ member, self, onClose, onSaved }: { member: any; self: b
   const save = () => run(() => api(`/api/users/${member.id}/`, { method: "PATCH", body: {
     full_name: form.full_name, phone: form.phone || null, email: form.email || null,
     ...(self ? {} : { role: form.role }), ...(form.password ? { password: form.password } : {}),
+    ...(form.role === "supervisor" ? { screens } : {}),
   } }), form.password ? `${form.full_name}: saved. They choose their own password at their next sign-in.` : `${form.full_name}: saved.`);
   const remove = () => {
     if (!window.confirm(`Remove ${member.full_name}? They can no longer sign in. Their past shifts stay.`)) return;
@@ -132,8 +179,10 @@ function MemberEditor({ member, self, onClose, onSaved }: { member: any; self: b
       <label>Phone<input inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
       <label>Email<input type="email" value={form.email} onChange={set("email")} /></label>
       {!self && member.role !== "owner" && (
-        <label>Role<select value={form.role} onChange={set("role")}><option value="attendant">Attendant</option><option value="manager">Manager</option></select></label>
+        <label>Role<select value={form.role} onChange={set("role")}><option value="attendant">Attendant</option><option value="manager">Manager</option>
+          {(catalog.length > 0 || member.role === "supervisor") && <option value="supervisor">Site supervisor</option>}</select></label>
       )}
+      {!self && form.role === "supervisor" && catalog.length > 0 && <ScreenPicker catalog={catalog} value={screens} onChange={setScreens} name={member.full_name} />}
       {!self && (
         <label>New password (leave empty to keep theirs)<PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" /></label>
       )}

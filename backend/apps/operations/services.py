@@ -24,8 +24,7 @@ from django.db import transaction as db_tx
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.accounts.models import Role
-from apps.accounts.permissions import can
+from apps.accounts.permissions import can, require, works_pumps
 from apps.audit import services as audit
 from apps.stations.models import FuelType, Nozzle, Pump, Station, Tank
 from apps.stations.services import litres_from_dip, price_at
@@ -127,7 +126,7 @@ def _require_not_reviewed(shift):
 
 
 def _check_attendant_user(user, tenant_id):
-    if user is None or user.tenant_id != tenant_id or user.role != Role.ATTENDANT or not user.is_active:
+    if user is None or user.tenant_id != tenant_id or not works_pumps(user) or not user.is_active:
         raise ValidationError({"attendants": "Choose attendants of this business."})
     return user
 
@@ -630,13 +629,15 @@ def start_shift(*, user, station, readings, shift_id=None, started_at=None, atte
                 raise Conflict("Shift id already used.")
             existing.merged_from = None
             return existing
-    for person in ([user] if user.role == Role.ATTENDANT else list(attendants or [])):
+    if not works_pumps(user):
+        require(user, "manage_shift", "Only someone who works the pumps, a manager or the owner starts a shift.")
+    for person in ([user] if works_pumps(user) else list(attendants or [])):
         require_cleared(person)
     if is_assigned_station(station):
         return _start_on_my_pumps(user=user, station=station, readings=readings, shift_id=shift_id, started_at=started_at, attendants=attendants, strict=strict,
                                   picked=pumps)
     people = [_check_attendant_user(u, user.tenant_id) for u in (attendants or [])]
-    if user.role == Role.ATTENDANT:
+    if works_pumps(user):
         people = [user, *[p for p in people if p.pk != user.pk]]
     if not people:
         raise ValidationError({"attendants": "Choose who works this shift."})
@@ -731,7 +732,7 @@ def _start_on_my_pumps(*, user, station, readings, shift_id, started_at, attenda
     """Assigned pumps: an attendant starts on the pumps a manager gave them (a manager may start for one attendant).
     The first person opens the station's shift; the next ones join it. A pump still with someone else is handed over
     at the numbers this person enters (offline phones), or refused until that person ends their part (online)."""
-    if user.role == Role.ATTENDANT:
+    if works_pumps(user):
         person = user
     else:
         people = [_check_attendant_user(u, user.tenant_id) for u in (attendants or [])]
@@ -1269,7 +1270,7 @@ def phone_stage(user, station):
 
     With the module "start_before_approval", an end still waiting for the manager does not hold them: if they are on a
     new shift they see it; otherwise they see the waiting end with "can_start" true (a button to start the next one)."""
-    if user.role == Role.ATTENDANT:
+    if works_pumps(user):
         from .approvals import end_stage, end_summary, fix_grant  # approvals builds on this module
 
         if (due := cash_due_part(user)) is not None and due.shift.station_id == station.pk:

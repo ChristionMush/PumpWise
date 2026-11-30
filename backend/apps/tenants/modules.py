@@ -72,6 +72,10 @@ MODULES = (
            "No low-stock alert while another tank of the same fuel still has fuel. When every tank of the fuel is at or "
            "below a quarter of its capacity, one critical alert names each tank's litres. Off: the fuel's days of stock left.",
            lambda t: t.low_stock_every_tank, lambda v: {"low_stock_every_tank": v}, default=False),
+    Module("site_supervisors", "Site supervisors",
+           "The owner and managers can add site supervisors and tick which screens each one sees. Off: no supervisor "
+           "can sign in to anything until it is on again.",
+           lambda t: t.site_supervisors, lambda v: {"site_supervisors": v}, default=False),
 )
 BY_KEY = MappingProxyType({m.key: m for m in MODULES})
 
@@ -79,10 +83,10 @@ BY_KEY = MappingProxyType({m.key: m for m in MODULES})
 MARKS = MappingProxyType({
     "mark_1": MappingProxyType({"pump_allocation": "assigned", "expenses": False, "dip_at_shift_end": False,
                                 "attendants_see_dip_litres": False, "day_close": "manager",
-                                "start_before_approval": False, "low_stock_every_tank": False}),
+                                "start_before_approval": False, "low_stock_every_tank": False, "site_supervisors": False}),
     "mark_2": MappingProxyType({"pump_allocation": "pick", "expenses": True, "dip_at_shift_end": True,
                                 "attendants_see_dip_litres": True, "day_close": "18:00",
-                                "start_before_approval": True, "low_stock_every_tank": True}),
+                                "start_before_approval": True, "low_stock_every_tank": True, "site_supervisors": False}),
 })
 
 

@@ -10,7 +10,7 @@ from rest_framework.generics import ListAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsOwner, IsOwnerOrManager, can, require
+from apps.accounts.permissions import Allow, IsOwner, can, require
 from apps.audit import services as audit
 from apps.operations.services import pump_gaps
 from apps.stations.access import scope
@@ -30,7 +30,7 @@ from .tasks import send_summary_for
 class DashboardView(APIView):
     """One small call for the whole phone dashboard. Cached briefly and supports ETag, so slow connections stay quick."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_dashboard")]
 
     def get(self, request):
         # Pumps nobody is working are checked on every call, outside the cache: a manager who just gave a pump to
@@ -51,7 +51,7 @@ class DashboardView(APIView):
 
 
 class ForecastView(APIView):
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("view_dashboard")]
 
     def get(self, request):
         tanks = scope(Tank.objects.select_related("fuel_type", "station"), request.user, "station_id")
@@ -64,7 +64,7 @@ class AlertListView(ListAPIView):
     """?view=open (default): open and waiting for approval, oldest first · ?view=review (owner): write-offs to approve and
     managers' resolutions to accept · ?view=history: everything, newest first, filtered by station, kind, status, dates."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
     serializer_class = AlertSerializer
 
     def get_queryset(self):
@@ -100,7 +100,7 @@ def _with_story(alert):
 class AlertDetailView(APIView):
     """One alert with its story: every step, who did it and when."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
 
     def get(self, request, pk):
         return Response(_with_story(_alert(request, pk)))
@@ -109,7 +109,7 @@ class AlertDetailView(APIView):
 class AlertResolveView(APIView):
     """Manager (their stations) or owner: {"reason": <code>, "note": "..."}. A manager's write-off waits for the owner."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
 
     def post(self, request, pk):
         alert = alert_actions.resolve(user=request.user, alert=_alert(request, pk), reason=request.data.get("reason", ""), note=request.data.get("note", ""))
@@ -121,7 +121,7 @@ class AlertResolveView(APIView):
 class AlertRecordDeliveryView(APIView):
     """A missing delivery, recorded from its alert's form (filled from the dips); the alert closes. Managers and owners."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
 
     def post(self, request, pk):
         from apps.operations.serializers import DeliveryDetailsInput
@@ -186,7 +186,7 @@ class AlertSendBackView(APIView):
 class AlertSummaryView(APIView):
     """Counts for the menu badge, and the reasons people can pick per kind of alert."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
 
     def get(self, request):
         mine = scope(Alert.objects.all(), request.user, "station_id")
@@ -201,7 +201,7 @@ class AlertSummaryView(APIView):
 class AlertRefreshView(APIView):
     """Re-check now instead of waiting for the hourly job."""
 
-    permission_classes = [IsOwnerOrManager]
+    permission_classes = [Allow("manage_alerts")]
 
     def post(self, request):
         return Response(evaluate_tenant(request.user.tenant_id))
