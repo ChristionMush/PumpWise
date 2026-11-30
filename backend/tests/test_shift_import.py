@@ -83,7 +83,7 @@ def test_preview_saves_nothing_then_import_builds_sales_cash_and_rollups():
 
 def test_old_prices_fill_gaps_in_history_but_never_contradict_it_or_change_todays_price():
     a, _ = two_tenants()
-    fc = make_forecourt(a["tenant"], price="1.50")  # history starts 60 days ago
+    fc = make_forecourt(a["tenant"], price="1.50", price_from=timezone.now() - timedelta(days=60))  # history starts 60 days ago
     who = a[Role.ATTENDANT].full_name
 
     assert "No Petrol price" in _send(a[Role.OWNER], HEAD + _shift_rows(_day(100), who)).json()["errors"][0]["message"]
