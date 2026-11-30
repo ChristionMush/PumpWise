@@ -132,8 +132,8 @@ export default function Settings() {
         </select></label>
           : <p className="muted">A new {nu.role === "supervisor" ? "supervisor" : "attendant"} works at your station. They choose their own password when they first sign in. Only the owner changes names, phone numbers or passwords.</p>}
         <button className="btn" onClick={wrap(async () => {
-          const { station, ...person } = nu;
-          const created = await api<any>("/api/users/", { method: "POST", body: { ...person, phone: person.phone || null, screens: person.role === "supervisor" ? person.screens : [] } });
+          const { station, screens, ...person } = nu;
+          const created = await api<any>("/api/users/", { method: "POST", body: { ...person, phone: person.phone || null, ...(person.role === "supervisor" ? { screens } : {}) } });
           if (owner && station) await setStation(created, station);
           setNu({ full_name: "", phone: "", role: "attendant", password: "", station: "", screens: [] });
         }, "User added.")}>{owner ? "Add user" : setsScreens ? "Add person" : "Add attendant"}</button></section>}

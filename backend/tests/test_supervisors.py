@@ -78,7 +78,8 @@ def test_today_shows_the_dashboard_without_tank_levels_unless_dips_are_ticked(bi
 
 def test_expenses_screen_does_not_open_reports(biz):
     sup = supervisor(biz, ["expenses"])
-    assert can(sup, "see_all_expenses") and not can(sup, "view_reports")
+    with db_context(tenant_id=biz["tenant"].id):  # a supervisor's screens are read from their business
+        assert can(sup, "see_all_expenses") and not can(sup, "view_reports")
     assert client_for(sup).get("/api/reports/daily-sales/").status_code == 403
 
 
