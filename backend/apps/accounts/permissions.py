@@ -21,7 +21,8 @@ CAPABILITIES = {
     "platform": {P},
     # people, settings, billing
     "manage_users": {O},  # change anyone's details or password, remove people, add managers
-    "add_attendants": {O, M},  # managers add attendants (to their own station), but never edit or remove anyone
+    "add_attendants": {O, M},  # managers add attendants (to their own station)
+    "edit_staff": {O, M},  # change details, role or password, remove; managers: attendants and site supervisors only
     "view_users": {O, M},
     "manage_settings": {O},
     "view_settings": {O, M},
@@ -159,12 +160,12 @@ SetupPermission = Allow("edit_setup", read="view_setup")
 
 
 class TeamPermission(BasePermission):
-    """The team: owner and managers read it; the owner, or a manager adding an attendant, adds people; only the owner
-    changes or removes anyone."""
+    """The team: owner and managers read it; the owner, or a manager adding an attendant, adds people; the owner, or a
+    manager for attendants and site supervisors (UserViewSet._guard_target), changes or removes people."""
 
     def has_permission(self, request, view):
         if request.method in SAFE_METHODS:
             return can(request.user, "view_users")
         if request.method == "POST":
             return can(request.user, "add_attendants")
-        return can(request.user, "manage_users")
+        return can(request.user, "edit_staff")

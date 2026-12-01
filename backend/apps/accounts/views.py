@@ -151,7 +151,8 @@ class UserViewSet(viewsets.ModelViewSet):
     database is what scopes it, and tests/test_isolation_api.py proves that is enough.
     """
 
-    # read: owner and managers; add: owner, or a manager adding an attendant; change or remove: the owner only
+    # read: owner and managers; add: owner, or a manager adding an attendant; change or remove: the owner, or a manager
+    # for attendants and site supervisors
     permission_classes = [TeamPermission]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     queryset = User.objects.all()
@@ -252,6 +253,10 @@ class UserViewSet(viewsets.ModelViewSet):
         # which also guarantees a tenant can never lose its last owner through this API.
         if target.role == Role.OWNER and target.pk != self.request.user.pk:
             raise PermissionDenied("Owners cannot modify other owners.")
+        # Managers change the people below them: attendants and site supervisors (and may make one a manager). Other
+        # managers, owners and their own account are the owner's (their own password: under Your account).
+        if not can(self.request.user, "manage_users") and target.role not in (Role.ATTENDANT, Role.SUPERVISOR):
+            raise PermissionDenied("Managers change attendants and site supervisors. The owner changes managers.")
 
 
 def _require_supervisors_on(user):

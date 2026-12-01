@@ -39,15 +39,21 @@ describe("owner edits the team", () => {
     expect(await screen.findByRole("link", { name: "Change my password" })).toHaveAttribute("href", "/change-password");
   });
 
-  it("gives managers no edit buttons", async () => {
+  it("lets a manager edit attendants, but not the owner", async () => {
     signedIn();
-    mockApi(settings(manager));
+    const { calls } = mockApi({ ...settings(manager), "PATCH /api/users/a1/": { body: { ...tendai, role: "manager" } } });
     renderApp("/settings");
-    expect(await screen.findByText(/Tendai/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    const row = (await screen.findByText(/Tendai/)).closest("div")!;
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1); // Tendai's only; the owner's row has none
+    await user.click(within(row).getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("group", { name: "Edit Tendai" });
+    await user.selectOptions(within(form).getByLabelText("Role"), "manager");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ role: "manager" }));
   });
 
-  it("lets a manager add attendants and choose who works at their station, and nothing more", async () => {
+  it("lets a manager add attendants and choose who works at their station", async () => {
     signedIn();
     const { calls } = mockApi({
       "GET /api/auth/me/": { body: { user: manager, tenant } },
@@ -60,7 +66,7 @@ describe("owner edits the team", () => {
     expect(await screen.findByRole("heading", { name: "Team" })).toBeInTheDocument();
     expect(screen.queryByText(/Daily message to the owner/)).not.toBeInTheDocument(); // the owner's settings are not shown
     expect(calls.some((c) => c.path === "/api/settings/" || c.path === "/api/exports/")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1); // Tendai only: not the owner, not managers
     expect(screen.queryByRole("combobox", { name: /Station of/ })).not.toBeInTheDocument(); // no placing people at any station
     const user = userEvent.setup();
     await user.click(screen.getByRole("checkbox", { name: "Tendai works at Chigwende" }));

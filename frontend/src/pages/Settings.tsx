@@ -30,6 +30,8 @@ export default function Settings() {
   const team = hasScreen(user, "team"); // owners, managers, and supervisors given the Team screen
   // the owner and managers add site supervisors and choose their screens, where the business has them
   const setsScreens = Boolean(useModule("site_supervisors")) && (owner || user?.role === "manager");
+  // the owner edits anyone; a manager edits the people below them (attendants and site supervisors)
+  const canEdit = (u: any) => owner || (user?.role === "manager" && (u.role === "attendant" || u.role === "supervisor"));
   const [catalog, setCatalog] = useState<ScreenOption[]>([]);
   const [editScreens, setEditScreens] = useState<{ id: string; screens: string[] } | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the team member being edited
@@ -77,7 +79,7 @@ export default function Settings() {
         {users.map((u) => (
           <div key={u.id} className="member">
           <div className="row between gap member-head"><span>{u.full_name}<br /><span className="muted small">{u.role === "supervisor" ? "site supervisor" : u.role} · {u.phone ?? u.email}</span></span>
-            {owner && editing !== u.id && <button type="button" className="link" onClick={() => setEditing(u.id)}>Edit</button>}
+            {canEdit(u) && editing !== u.id && <button type="button" className="link" onClick={() => setEditing(u.id)}>Edit</button>}
           </div>
             {u.role === "supervisor" && editScreens?.id !== u.id && (
               <p className="muted small">Screens: {(u.screens ?? []).map((k: string) => catalog.find((c) => c.key === k)?.label ?? k).join(", ") || "none"}
@@ -113,7 +115,7 @@ export default function Settings() {
                 })}
               </select>
             )}
-          {owner && editing === u.id && (
+          {canEdit(u) && editing === u.id && (
             <MemberEditor member={u} self={u.id === user?.id} catalog={setsScreens ? catalog : []} onClose={() => setEditing(null)}
               onSaved={(text) => { setEditing(null); setMsg(text); setError(null); void load(); }} />
           )}
@@ -130,7 +132,7 @@ export default function Settings() {
           <option value="">{nu.role === "manager" ? "Choose later" : "All stations"}</option>
           {stations.map((st) => <option key={st.id} value={st.id} disabled={nu.role === "manager" && Boolean(managerOf(st.id))}>{st.name}{nu.role === "manager" && managerOf(st.id) ? ` (managed by ${managerOf(st.id).full_name})` : ""}</option>)}
         </select></label>
-          : <p className="muted">A new {nu.role === "supervisor" ? "supervisor" : "attendant"} works at your station. They choose their own password when they first sign in. Only the owner changes names, phone numbers or passwords.</p>}
+          : <p className="muted">A new {nu.role === "supervisor" ? "supervisor" : "attendant"} works at your station. They choose their own password when they first sign in.</p>}
         <button className="btn" onClick={wrap(async () => {
           const { station, screens, ...person } = nu;
           const created = await api<any>("/api/users/", { method: "POST", body: { ...person, phone: person.phone || null, ...(person.role === "supervisor" ? { screens } : {}) } });

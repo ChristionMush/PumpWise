@@ -23,7 +23,7 @@ def test_attendant_cannot_reach_owner_or_manager_endpoints():
     assert c.get("/api/platform/tenants/").status_code == 403
 
 
-def test_manager_can_read_users_and_add_attendants_but_not_change_anyone_or_see_audit():
+def test_manager_can_read_users_and_add_attendants_but_not_see_audit():
     a, _ = two_tenants()
     c = client_for(a[Role.MANAGER])
     assert c.get("/api/users/").status_code == 200
@@ -31,12 +31,35 @@ def test_manager_can_read_users_and_add_attendants_but_not_change_anyone_or_see_
     added = c.post("/api/users/", NEW, format="json")
     assert added.status_code == 201 and added.json()["role"] == "attendant"
     assert added.json()["must_change_password"] is True  # they choose their own password; the manager does not keep it
-    for target in (a[Role.ATTENDANT].id, added.json()["id"]):  # no editing names, phones, roles or passwords, no removing
-        assert c.patch(f"/api/users/{target}/", {"full_name": "x"}, format="json").status_code == 403
-        assert c.patch(f"/api/users/{target}/", {"password": "Another-pass-123"}, format="json").status_code == 403
-    assert c.delete(f"/api/users/{a[Role.ATTENDANT].id}/").status_code == 403
     assert c.get("/api/audit/").status_code == 403
     assert c.get("/api/platform/tenants/").status_code == 403
+
+
+def test_manager_edits_the_people_below_them_like_the_owner_does():
+    a, b = two_tenants()
+    c = client_for(a[Role.MANAGER])
+    target = a[Role.ATTENDANT]
+    assert c.patch(f"/api/users/{b[Role.ATTENDANT].id}/", {"full_name": "x"}, format="json").status_code == 404  # own business only
+    assert c.patch(f"/api/users/{target.id}/", {"full_name": "Tendai M", "phone": "0772999888"}, format="json").status_code == 200
+    res = c.patch(f"/api/users/{target.id}/", {"password": "Another-pass-123"}, format="json")
+    assert res.status_code == 200 and res.json()["must_change_password"] is True  # they choose their own at next sign-in
+    assert c.patch(f"/api/users/{target.id}/", {"role": "owner"}, format="json").status_code == 400  # never an owner
+    assert c.patch(f"/api/users/{target.id}/", {"role": "manager"}, format="json").status_code == 200  # may promote
+    assert c.patch(f"/api/users/{target.id}/", {"role": "attendant"}, format="json").status_code == 403  # now a manager: the owner's
+    with db_context(tenant_id=a["tenant"].id):
+        target.refresh_from_db()
+        assert target.full_name == "Tendai M" and target.role == Role.MANAGER
+        assert AuditLog.objects.filter(action="user_updated", actor=a[Role.MANAGER]).exists()
+
+
+def test_manager_removes_attendants_but_never_managers_owners_or_themselves():
+    a, _ = two_tenants()
+    c = client_for(a[Role.MANAGER])
+    other = make_user(a["tenant"], Role.MANAGER)
+    for target in (other, a[Role.OWNER], a[Role.MANAGER]):
+        assert c.patch(f"/api/users/{target.id}/", {"full_name": "x"}, format="json").status_code == 403
+        assert c.delete(f"/api/users/{target.id}/").status_code in (400, 403)
+    assert c.delete(f"/api/users/{a[Role.ATTENDANT].id}/").status_code == 204
 
 
 def test_owner_cannot_reach_platform_endpoints():
