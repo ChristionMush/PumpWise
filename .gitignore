@@ -8,3 +8,6 @@ __pycache__/
 *.sqlite3
 node_modules/
 dist/
+
+# filled-in copies of deploy templates (real bucket names, account ids): keep off the public repo
+*.local.json
