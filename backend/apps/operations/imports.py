@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db import transaction as db_tx
 from django.db.models import Q, Sum
 from django.utils import timezone
@@ -368,30 +369,36 @@ def _plan_prices(shifts, errors):
 
 # ---- writing -------------------------------------------------------------------------------------------------------
 
-def _write_shift(s, user, note):
-    shift = Shift.objects.create(tenant_id=user.tenant_id, station=s.station, started_at=s.start, ended_at=s.end, status=Shift.Status.CLOSED,
-                                 close_requested_at=s.end, closed_by=user, notes=note)
+def _write_shift(s, user, note, tenant_id):
+    by = user if user.tenant_id else None  # platform staff import for a business: not one of its people
+    source = "import" if by else "platform"
+    shift = Shift.objects.create(tenant_id=tenant_id, station=s.station, started_at=s.start, ended_at=s.end, status=Shift.Status.CLOSED,
+                                 close_requested_at=s.end, closed_by=by, notes=note)
     handed_in = {person.pk for _, person, *_ in s.cash}
     parts = {}
     for i, person in enumerate(s.people):
-        parts[person.pk] = ShiftAttendant.objects.create(tenant_id=user.tenant_id, shift=shift, user=person, is_lead=i == 0, joined_at=s.start,
+        parts[person.pk] = ShiftAttendant.objects.create(tenant_id=tenant_id, shift=shift, user=person, is_lead=i == 0, joined_at=s.start,
                                                          cash_submitted_at=s.end if person.pk in handed_in else None)
     for _, nozzle, opening, closing, *_ in s.readings:
         for kind, reading, at in ((PumpMeterReading.Kind.START, opening, s.start), (PumpMeterReading.Kind.END, closing, s.end)):
-            PumpMeterReading.objects.create(tenant_id=user.tenant_id, shift=shift, nozzle=nozzle, kind=kind, reading=reading.quantize(Decimal("0.01")),
-                                            reading_at=at, source="import", recorded_by=user)
+            PumpMeterReading.objects.create(tenant_id=tenant_id, shift=shift, nozzle=nozzle, kind=kind, reading=reading.quantize(Decimal("0.01")),
+                                            reading_at=at, source=source, recorded_by=by)
     for pump_id, person in s.holders.items():
-        PumpAssignment.objects.create(tenant_id=user.tenant_id, shift=shift, pump_id=pump_id, user=person, started_at=s.start, ended_at=s.end, assigned_by=user)
+        PumpAssignment.objects.create(tenant_id=tenant_id, shift=shift, pump_id=pump_id, user=person, started_at=s.start, ended_at=s.end, assigned_by=by)
     for _, person, kind, currency, amount in s.cash:
-        CashSubmission.objects.create(tenant_id=user.tenant_id, shift=shift, attendant=person, part=parts[person.pk], payment_type=kind, currency=currency,
+        CashSubmission.objects.create(tenant_id=tenant_id, shift=shift, attendant=person, part=parts[person.pk], payment_type=kind, currency=currency,
                                       amount=amount.quantize(Decimal("0.01")))
     compute_transactions(shift)
     on_shift_closed(shift)
     return shift
 
 
-def import_shifts(*, user, meters, cash=None, commit=False, request=None):
-    """Check the files and, with commit, save every shift in them (all or nothing). Returns a summary either way."""
+def import_shifts(*, user, meters, cash=None, commit=False, request=None, tenant_id=None, reason=""):
+    """Check the files and, with commit, save every shift in them (all or nothing). Returns a summary either way.
+
+    tenant_id (with reason): platform staff importing for a business, inside its tenant_scope. The rows carry no
+    person of theirs; the shift note and the business's audit log say platform support imported them, and why."""
+    tenant_id = tenant_id or user.tenant_id
     errors = _Errors()
     meter_rows, meter_comma = read_csv(meters, "meters", METER_REQUIRED)
     if len(meter_rows) > MAX_METER_ROWS:
@@ -407,14 +414,16 @@ def import_shifts(*, user, meters, cash=None, commit=False, request=None):
     errors.raise_if_any()
 
     name = getattr(meters, "name", "meters.csv")
-    note = f"Imported from {name} by {user.full_name} on {timezone.localdate():%d %b %Y}."
+    who = user.full_name if user.tenant_id else f"{settings.BUILT_BY} support"
+    note = f"Imported from {name} by {who} on {timezone.localdate():%d %b %Y}."
     summary = {}
     try:
         with db_tx.atomic(), deferred():
             for p in prices:
-                FuelPrice.objects.create(tenant_id=user.tenant_id, station=p["station"], fuel_type=p["fuel"], currency=p["currency"],
-                                         price_per_litre=p["price"], effective_from=p["from"], effective_to=p["to"], created_by=user)
-            ids = [_write_shift(s, user, note).pk for s in sorted(shifts.values(), key=lambda s: s.start)]
+                FuelPrice.objects.create(tenant_id=tenant_id, station=p["station"], fuel_type=p["fuel"], currency=p["currency"],
+                                         price_per_litre=p["price"], effective_from=p["from"], effective_to=p["to"],
+                                         created_by=user if user.tenant_id else None)
+            ids = [_write_shift(s, user, note, tenant_id).pk for s in sorted(shifts.values(), key=lambda s: s.start)]
             sales = Transaction.objects.filter(shift_id__in=ids).values("currency").annotate(litres=Sum("litres"), amount=Sum("amount")).order_by("currency")
             starts = [s.start for s in shifts.values()]
             summary = {
@@ -430,9 +439,14 @@ def import_shifts(*, user, meters, cash=None, commit=False, request=None):
             }
             if not commit:
                 raise _DryRun
-            audit.log("shifts_imported", actor=user, request=request, changes={
-                "file": name, "shifts": len(ids), "from": summary["from"].isoformat(), "to": summary["to"].isoformat(),
-                "stations": summary["stations"], "prices_added": len(prices)})
+            changes = {"file": name, "shifts": len(ids), "from": summary["from"].isoformat(), "to": summary["to"].isoformat(),
+                       "stations": summary["stations"], "prices_added": len(prices)}
+            if not user.tenant_id:
+                changes["reason"] = reason
+                changes["summary"] = (f"{len(ids)} old shift(s) imported from {name}, {summary['from']:%d %b %Y} to {summary['to']:%d %b %Y}, "
+                                      f"at {', '.join(summary['stations'])}. Reason: {reason}")
+            audit.log("platform_shifts_imported" if not user.tenant_id else "shifts_imported", actor=user, tenant_id=tenant_id, request=request,
+                      changes=changes)
     except _DryRun:
         pass
     return summary

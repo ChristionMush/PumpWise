@@ -16,6 +16,20 @@ const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeri
 /** Owner: bring in past shifts from old books or spreadsheets. Checked first; nothing is saved until "Import". */
 export default function Import() {
   const { user } = useAuth();
+  if (user?.role !== "owner") return <Navigate to="/" replace />;
+  return (
+    <>
+      <h1>Import old shifts</h1>
+      <p className="muted">Bring in shifts from your old books or spreadsheets. Fill in the templates in Excel and save them as CSV. Nothing is saved until the files are checked and you press Import.</p>
+      <ImportShifts base="/api/shifts/import/" />
+    </>
+  );
+}
+
+/** The import itself. base: the owner's endpoint, or the platform's for one business (which also needs a reason,
+ *  shown to the owner). */
+export function ImportShifts({ base, needsReason = false }: { base: string; needsReason?: boolean }) {
+  const [reason, setReason] = useState("");
   const [meters, setMeters] = useState<File | null>(null);
   const [cash, setCash] = useState<File | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -23,20 +37,21 @@ export default function Import() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inputs, setInputs] = useState(0); // bumped to clear the file pickers after an import
-  if (user?.role !== "owner") return <Navigate to="/" replace />;
 
   const pick = (set: (f: File | null) => void) => (e: ChangeEvent<HTMLInputElement>) => {
     set(e.target.files?.[0] ?? null); setSummary(null); setRowErrors([]); setError(null); // a new file needs a new check
   };
   const send = async (commit: boolean) => {
     if (!meters) return setError("Choose the meters file.");
+    if (commit && needsReason && !reason.trim()) return setError("Say why you are importing: the owner sees it.");
     const form = new FormData();
     form.append("meters", meters);
     if (cash) form.append("cash", cash);
     form.append("commit", String(commit));
+    if (needsReason) form.append("reason", reason.trim());
     setBusy(true); setError(null); setRowErrors([]);
     try {
-      const result = await api<Summary>("/api/shifts/import/", { method: "POST", body: form });
+      const result = await api<Summary>(base, { method: "POST", body: form });
       setSummary(result);
       if (result.saved) { setMeters(null); setCash(null); setInputs(inputs + 1); }
     } catch (e) {
@@ -45,12 +60,10 @@ export default function Import() {
       else setError(errorMessage(e));
     } finally { setBusy(false); }
   };
-  const template = (file: string) => downloadFile(`/api/shifts/import/template/?file=${file}`, `${file}-template.csv`).catch((e) => setError(errorMessage(e)));
+  const template = (file: string) => downloadFile(`${base}template/?file=${file}`, `${file}-template.csv`).catch((e) => setError(errorMessage(e)));
 
   return (
     <>
-      <h1>Import old shifts</h1>
-      <p className="muted">Bring in shifts from your old books or spreadsheets. Fill in the templates in Excel and save them as CSV. Nothing is saved until the files are checked and you press Import.</p>
       <ErrorNote message={error} />
 
       <section className="card form"><h2>1. Fill in the templates</h2>
@@ -83,6 +96,7 @@ export default function Import() {
           {summary.prices_added.length > 0 && (<><p>Old prices added to price history:</p>
             <ul className="muted">{summary.prices_added.map((p, i) => <li key={i}>{p.fuel} at {p.station}: {p.currency} {Number(p.price_per_litre).toFixed(2)}, {day(p.from)} to {day(p.to)}</li>)}</ul></>)}
           {summary.flagged_shifts > 0 && <p className="warn">{summary.flagged_shifts} shift{summary.flagged_shifts === 1 ? " has" : "s have"} a note to look at (for example a meter gap). You will find them in Reports.</p>}
+          {!summary.saved && needsReason && <label>Why (the owner sees this)<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. paper books for March sent by the owner" /></label>}
           {!summary.saved && <button className="btn primary big" disabled={busy} onClick={() => void send(true)}>{busy ? "Importing…" : `Import ${summary.shifts} shift${summary.shifts === 1 ? "" : "s"}`}</button>}
         </section>
       )}

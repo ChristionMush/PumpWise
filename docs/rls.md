@@ -61,6 +61,14 @@ the tenant's owner sees as "Tendeka & Elichi" (never an individual staff name). 
 platform tenant list loads each row's owner and station count inside that row's own scope, so list
 pages are kept small (25 by default, 50 max).
 
+**Readings corrections (the one place platform staff see business figures).** The support page never shows a
+business's numbers. The Meter and dip readings screen (`apps/tenants/correction_views.py`, work in
+`apps/operations/corrections.py`) has to: a reading can't be corrected without seeing it. It works in the same
+one-tenant `tenant_scope`. Each look is logged (`readings_viewed`, once per half hour), and so is every change,
+with a required reason and a one-line summary of what changed from what to what. The owner sees all of it under
+support activity in Settings. Rows platform staff add carry `source = "platform"` and no `recorded_by`, because
+a platform account is not one of the business's people and its users could not read that row.
+
 ## Account lock-outs (`apps/accounts/authentication.py`)
 
 Applied to normal API calls after the user is authenticated (not to login or refresh):

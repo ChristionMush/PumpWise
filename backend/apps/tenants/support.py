@@ -136,11 +136,12 @@ def overview(now=None):
     }
 
 
-def log_view(*, actor, tenant_id, request=None, now=None):
-    """Record that support looked, at most once per person per half hour."""
+def log_view(*, actor, tenant_id, request=None, now=None, action="support_viewed"):
+    """Record that support looked (the support page, or the readings with "readings_viewed"), at most once per person
+    per half hour."""
     from apps.audit import services as audit
 
     now = now or timezone.now()
-    recent = AuditLog.objects.filter(tenant_id=tenant_id, actor=actor, action="support_viewed", created_at__gte=now - VIEW_LOG_GAP).exists()
+    recent = AuditLog.objects.filter(tenant_id=tenant_id, actor=actor, action=action, created_at__gte=now - VIEW_LOG_GAP).exists()
     if not recent:
-        audit.log("support_viewed", actor=actor, tenant_id=tenant_id, request=request)
+        audit.log(action, actor=actor, tenant_id=tenant_id, request=request)

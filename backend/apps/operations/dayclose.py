@@ -207,15 +207,22 @@ def latest_close(station):
     return DayClose.objects.filter(station=station).order_by("-day").first()
 
 
-def correct_close(*, user, close, dips, meters, note="", request=None):
+def correct_close(*, user, close, dips, meters, note="", request=None, platform=False):
     """Correct the latest day close (a dip on the wrong tank, a typo in a meter). Its dips and meters change, and so
     does the reading taken at the close on the shift of anyone pumping through it; that day's and the next day's
     sales, fuel check and report follow. The same checks as closing apply. Every correction is in the audit log
-    and in Dip history."""
-    require(user, "tank_records", "Only a manager or the owner corrects a day close.")
+    and in Dip history.
+
+    platform: platform staff correcting for the business (corrections.py): any day's close, not only the latest; the
+    note is their reason, required, and the owner sees it."""
     station, at = close.station, close.closed_at
-    if latest_close(station).pk != close.pk:
-        raise ValidationError({"detail": "Only the latest day close can be corrected."})
+    if platform:
+        if not (note or "").strip():
+            raise ValidationError({"reason": "Say why: the owner sees it beside the change."})
+    else:
+        require(user, "tank_records", "Only a manager or the owner corrects a day close.")
+        if latest_close(station).pk != close.pk:
+            raise ValidationError({"detail": "Only the latest day close can be corrected."})
     tank_rows = {r.tank_id: r for r in TankReading.objects.filter(day_close=close).select_related("tank")}
     meter_rows = {r.nozzle_id: r for r in DayCloseReading.objects.filter(day_close=close).select_related("nozzle__pump")}
     dip_changes, meter_changes, problems = [], [], []
@@ -273,7 +280,13 @@ def correct_close(*, user, close, dips, meters, note="", request=None):
             services.compute_transactions(shift)
         for d in (close.day, close.day + timedelta(days=1)):
             refresh_daily(station, d)
-        audit.log("day_close_corrected", actor=user, obj=close, request=request, changes=changes)
+        if platform:
+            changes["reason"] = changes.pop("note")
+            parts = [f"{d['tank']} {d['from']['litres']} to {d['to']['litres']} L" for d in changes["dips"]]
+            parts += [f"{m['pump']} {m['from']} to {m['to']}" for m in changes["meters"]]
+            changes["summary"] = f"Day close of {close.day:%d %b %Y} at {station.name} corrected: {'; '.join(parts)}. Reason: {changes['reason']}"
+        audit.log("platform_day_close_corrected" if platform else "day_close_corrected", actor=user, tenant_id=close.tenant_id, obj=close,
+                  request=request, changes=changes)
     return close
 
 

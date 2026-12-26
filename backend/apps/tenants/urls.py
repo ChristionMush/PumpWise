@@ -1,5 +1,15 @@
 from django.urls import path
 
+from .correction_views import (
+    PlatformDayCloseFixView,
+    PlatformDipAddView,
+    PlatformDipFixView,
+    PlatformImportTemplateView,
+    PlatformImportView,
+    PlatformMeterAddView,
+    PlatformMeterFixView,
+    PlatformReadingsView,
+)
 from .mark_views import PlatformMarkDetailView, PlatformMarkListView, PlatformModulesView, PlatformTenantMarkView, PlatformTenantModulesView
 from .support_views import PlatformSupportUserView, PlatformSupportView
 from .views import (
@@ -40,6 +50,15 @@ urlpatterns = [
     path("platform/tenants/<str:pk>/reset-owner-password/", ResetOwnerPasswordView.as_view(), name="platform-reset-owner"),
     path("platform/tenants/<str:pk>/support/", PlatformSupportView.as_view(), name="platform-support"),
     path("platform/tenants/<str:pk>/support/users/<str:user_id>/<str:action>/", PlatformSupportUserView.as_view(), name="platform-support-user"),
+    path("platform/tenants/<str:pk>/readings/", PlatformReadingsView.as_view(), name="platform-readings"),
+    path("platform/tenants/<str:pk>/readings/meters/", PlatformMeterAddView.as_view(), name="platform-meter-add"),
+    path("platform/tenants/<str:pk>/readings/meters/<str:reading_id>/", PlatformMeterFixView.as_view(), name="platform-meter-fix"),
+    path("platform/tenants/<str:pk>/readings/dips/", PlatformDipAddView.as_view(), name="platform-dip-add"),
+    path("platform/tenants/<str:pk>/readings/dips/<str:dip_id>/", PlatformDipFixView.as_view(), name="platform-dip-fix"),
+    path("platform/tenants/<str:pk>/readings/dips/<str:dip_id>/remove/", PlatformDipFixView.as_view(), name="platform-dip-remove"),
+    path("platform/tenants/<str:pk>/readings/day-closes/<str:close_id>/", PlatformDayCloseFixView.as_view(), name="platform-day-close-fix"),
+    path("platform/tenants/<str:pk>/import/", PlatformImportView.as_view(), name="platform-import"),
+    path("platform/tenants/<str:pk>/import/template/", PlatformImportTemplateView.as_view(), name="platform-import-template"),
     path("subscription/", MySubscriptionView.as_view(), name="my-subscription"),
     path("settings/", TenantSettingsView.as_view(), name="tenant-settings"),
     path("settings/logo/", TenantLogoView.as_view(), name="tenant-logo"),

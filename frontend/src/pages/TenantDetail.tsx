@@ -96,6 +96,7 @@ export default function TenantDetail() {
         <Badge kind={tenant.status}>{tenant.status}</Badge>
       </div>
       <p><Link className="btn primary" to={`/platform/tenants/${id}/support`}>Help this business</Link> <span className="muted">who is stuck and why, without their figures</span></p>
+      <p><Link className="btn" to={`/platform/tenants/${id}/readings`}>Meter and dip readings</Link> <span className="muted">correct or add readings, import old shifts; shows their numbers, and the owner sees every look and change</span></p>
       <ErrorNote message={error} />
       {tenant.is_demo && (
         <section className="card">

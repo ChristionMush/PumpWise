@@ -407,7 +407,7 @@ def carry_to_next_start(*, user, nozzle, old, new, after, request=None):
 
         compute_transactions(shift)
         on_shift_closed(shift)
-    audit.log("start_reading_carried", actor=user, obj=nxt, request=request, changes={
+    audit.log("start_reading_carried", actor=user, tenant_id=nxt.tenant_id, obj=nxt, request=request, changes={
         "pump": f"{nozzle.pump.name} {nozzle}", "from": str(old), "to": str(new),
         "who": nxt.recorded_by.full_name if nxt.recorded_by_id else None})
     return nxt

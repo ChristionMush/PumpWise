@@ -5,7 +5,7 @@ import { useAuth, useModule } from "../auth";
 import { ErrorNote, PasswordInput } from "../components";
 import { hasScreen } from "../screens";
 
-interface SupportRow { at: string; who: string; what: string }
+interface SupportRow { at: string; who: string; what: string; detail?: string }
 interface ScreenOption { key: string; label: string; help: string }
 
 /** Tick boxes for a site supervisor's screens (the list comes from the server: accounts/permissions.SCREENS). */
@@ -148,7 +148,7 @@ export default function Settings() {
       {owner && <section className="card"><h2>PumpWise support activity</h2>
         <p className="muted">When you ask PumpWise for help, our staff can see who is stuck and why, but never your litres, cash, prices or sales. Everything they look at or change is listed here.</p>
         {support.length === 0 ? <p className="muted">Nothing yet.</p> : (
-          <ul className="plain">{support.map((r, i) => <li key={i}>{r.what}<span className="muted"> · {r.who}, {new Date(r.at).toLocaleString()}</span></li>)}</ul>
+          <ul className="plain">{support.map((r, i) => <li key={i}>{r.what}<span className="muted"> · {r.who}, {new Date(r.at).toLocaleString()}</span>{r.detail && <><br /><span className="muted">{r.detail}</span></>}</li>)}</ul>
         )}</section>}
     </>
   );

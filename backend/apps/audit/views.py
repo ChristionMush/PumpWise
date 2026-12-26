@@ -22,6 +22,15 @@ SUPPORT_WORDS = {
     "support_password_reset": "Gave {person} a new temporary password",
     "support_signed_out": "Signed {person} out of every phone",
     "owner_password_reset": "Gave the owner a new temporary password",
+    "readings_viewed": "Looked at your meter and dip readings",
+    "platform_meter_corrected": "Corrected a meter reading",
+    "platform_meter_added": "Added a missing meter reading",
+    "platform_dip_corrected": "Corrected a dip",
+    "platform_dip_added": "Added a missing dip",
+    "platform_dip_removed": "Removed a dip",
+    "platform_day_close_corrected": "Corrected a day close",
+    "platform_shifts_imported": "Imported old shifts",
+    "start_reading_carried": "Moved the next start number to the corrected closing number",
 }
 
 
@@ -36,6 +45,8 @@ class SupportActivityView(APIView):
             "at": r.created_at,
             "who": settings.BUILT_BY,
             "what": SUPPORT_WORDS.get(r.action, r.action.replace("_", " ").capitalize()).format(person=(r.changes or {}).get("person") or "someone"),
+            # corrections say what changed, from what, to what, and why
+            "detail": (r.changes or {}).get("summary") or "",
         } for r in rows])
 
 
