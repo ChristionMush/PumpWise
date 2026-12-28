@@ -309,8 +309,8 @@ def record_missing_delivery(*, user, alert, delivered_at, tank_id=None, litres=N
                             request=None):
     """Record the delivery the alert found missing, and close the alert ("The delivery was recorded"). Into one tank
     (tank_id, litres), or split over the tanks of its fuel pool (split: [(tank_id, litres)], one delivery per tank given
-    litres). The time must fall between the two dips, so the fuel check balances. Supplier, value and note number may
-    be added later; they go on each tank's delivery. A purchase rate per litre is the same on every part."""
+    litres). The time must fall between the two dips, so the fuel check balances. Supplier, purchase rate and note number
+    may be added later; they go on each tank's delivery. A purchase rate per litre is the same on every part."""
     from decimal import Decimal
 
     from apps.audit import services as audit
@@ -342,7 +342,7 @@ def record_missing_delivery(*, user, alert, delivered_at, tank_id=None, litres=N
         audit.log("delivery_recorded", actor=user, obj=row, request=request,
                   changes={"litres": str(row.litres_received), "tank": tank.name, "from_alert": str(alert.pk)})
         rows.append((tank, row))
-    pending = " Supplier, value or note number to add." if delivery_details_pending(rows[0][1]) else ""
+    pending = " Supplier, purchase rate or note number to add." if delivery_details_pending(rows[0][1]) else ""
     if len(rows) == 1:
         note = f"{rows[0][1].litres_received:,.0f} L recorded into {rows[0][0].name}.{pending}"
     else:

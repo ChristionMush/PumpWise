@@ -168,9 +168,26 @@ def test_a_missing_rate_makes_the_month_not_final_until_it_is_entered(march):
     done = mgr.patch(f"/api/deliveries/{did}/", {"purchase_rate": "1.335"}, format="json").json()
     assert (done["purchase_rate"], done["value"], done["currency"], done["details_pending"]) == ("1.3350", "13360.68", "USD", False)
     assert report(march)["status"] == "final"
-    # a new invoice total on its own replaces the rate
+    # a value on its own (a phone still on the older form) changes neither the rate nor the total worked out from it
     done = mgr.patch(f"/api/deliveries/{did}/", {"value": "14011.20"}, format="json").json()
-    assert done["purchase_rate"] is None and report(march)["ledgers"][0]["batches"][1]["rate"] == "1.4000"
+    assert (done["purchase_rate"], done["value"]) == ("1.3350", "13360.68")
+
+
+def test_a_value_is_never_taken_for_a_rate_and_the_delivery_waits_for_its_rate(march):
+    """PESNAT and Fuel Zone typed the price per litre as the value: 1.79 / 10,044 L made nearly the whole sale a profit."""
+    did, mgr = str(march["delivery"].pk), client_for(march[Role.MANAGER])
+    with db_context(tenant_id=march["tenant"].id):
+        Delivery.objects.filter(pk=did).update(purchase_rate=None, value=D("1.79"))
+    pending = lambda: [(p["id"], p["details_pending"]) for p in mgr.get("/api/deliveries/", {"pending": 1}).json()]  # noqa: E731
+    assert pending() == [] and mgr.get("/api/deliveries/").json()[0]["details_pending"] is False  # no Fuel report started: left alone
+    start(march, month="2026-04")
+    assert pending() == []  # from before the report's first month
+    start(march)
+    g = report(march)["ledgers"][0]
+    assert g["status"] == "not_final" and g["totals"]["profit"] is None and [i["kind"] for i in g["issues"]] == ["rate"]
+    assert pending() == [(did, True)]
+    done = mgr.patch(f"/api/deliveries/{did}/", {"purchase_rate": "1.335"}, format="json").json()
+    assert (done["value"], done["details_pending"]) == ("13360.68", False) and pending() == [] and report(march)["status"] == "final"
 
 
 def test_a_shift_never_ended_keeps_the_month_from_being_final(march):

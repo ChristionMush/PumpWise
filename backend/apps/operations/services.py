@@ -1409,9 +1409,9 @@ DUPLICATE_DELIVERY_WITHIN = timedelta(hours=6)  # the same tank, note and litres
 
 
 def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_number="", value=None, purchase_rate=None, client_id=None):
-    """Fuel received. Idempotent on the phone's client_id (rule 8). Supplier, value and note number may follow later
-    (complete_delivery). The value is the invoice total, in the station's currency; with a purchase rate per litre
-    (module "fuel_report") and no value given, it is rate x litres."""
+    """Fuel received. Idempotent on the phone's client_id (rule 8). Supplier, purchase rate and note number may
+    follow later (complete_delivery). The value is rate x litres, in the station's currency; a value without a rate (from
+    a phone still on the older form) is kept, but never taken for a rate."""
     if client_id and (existing := Delivery.objects.filter(client_id=client_id).first()):
         return existing
     at, amount, note = delivered_at or timezone.now(), Decimal(str(litres)).quantize(THREE), note_number.strip()
@@ -1425,7 +1425,7 @@ def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_
             when = timezone.localtime(same.delivered_at).strftime("%d %b %H:%M")
             raise ValidationError({"detail": f"This delivery is already recorded: {tank.name}, {amount:,.0f} L, note {same.note_number}, "
                                              f"at {when} by {same.recorded_by.full_name}. It was not recorded again."})
-    if purchase_rate is not None and value is None:
+    if purchase_rate is not None:
         value = _invoice_total(purchase_rate, amount)
     row = Delivery.objects.create(
         tenant_id=tank.tenant_id, client_id=client_id, tank=tank, litres_received=amount,
@@ -1448,8 +1448,8 @@ def _delivery_details(d):
 
 
 def complete_delivery(*, user, delivery, supplier=None, note_number=None, value=None, purchase_rate=None, request=None):
-    """Add or correct a delivery's supplier, value, purchase rate and note number. Its litres and time stay as recorded:
-    they are what the fuel check runs on. A new rate gives a new value; a new value on its own replaces the rate."""
+    """Add or correct a delivery's supplier, purchase rate and note number. Its litres and time stay as recorded: they
+    are what the fuel check runs on. A new rate gives a new value; a value on its own never changes a rate."""
     from apps.audit import services as audit
 
     before = _delivery_details(delivery)
@@ -1457,11 +1457,12 @@ def complete_delivery(*, user, delivery, supplier=None, note_number=None, value=
         delivery.supplier = supplier.strip()
     if note_number is not None:
         delivery.note_number = note_number.strip()
-    if purchase_rate is not None and value is None:
-        value = _invoice_total(purchase_rate, delivery.litres_received)
+    if purchase_rate is not None:
+        delivery.purchase_rate, value = purchase_rate, _invoice_total(purchase_rate, delivery.litres_received)
+    elif delivery.purchase_rate is not None:
+        value = None
     if value is not None:
         delivery.value, delivery.currency = value, delivery.currency or delivery.tank.station.pricing_currency
-        delivery.purchase_rate = purchase_rate
     if changes := audit.diff(before, _delivery_details(delivery)):
         delivery.save(update_fields=["supplier", "note_number", "value", "currency", "purchase_rate", "updated_at"])
         audit.log("delivery_details_added", actor=user, obj=delivery, request=request, changes=changes)

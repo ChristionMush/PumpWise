@@ -518,7 +518,7 @@ class DeliveryView(APIView):
         qs = scope(Delivery.objects.select_related("recorded_by", "tank__station"), request.user, "tank__station_id")
         if request.query_params.get("tank"):
             qs = qs.filter(tank_id=request.query_params["tank"])
-        if request.query_params.get("pending"):  # supplier, value or note number still to add
+        if request.query_params.get("pending"):  # supplier, purchase rate or note number still to add
             qs = qs.filter(DELIVERY_DETAILS_PENDING)
         return Response(DeliverySerializer(qs[:200], many=True).data)
 
@@ -535,7 +535,7 @@ class DeliveryView(APIView):
 
 
 class DeliveryDetailView(APIView):
-    """Add a delivery's supplier, value and note number later (managers and owners). Litres and time stay as recorded."""
+    """Add a delivery's supplier, purchase rate and note number later (managers and owners). Litres and time stay as recorded."""
 
     permission_classes = [TankRecords]
 

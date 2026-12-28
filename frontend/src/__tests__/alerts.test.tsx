@@ -103,15 +103,15 @@ describe("alerts", () => {
     expect(form).toHaveTextContent("Petrol");
     expect(screen.getByLabelText("Litres received")).toHaveValue("6000");
     expect(screen.getByLabelText("Supplier")).toHaveAttribute("placeholder", "Pending");
-    expect(screen.getByLabelText("Value (USD)")).toHaveValue("");
-    expect(form).toHaveTextContent("Pending: supplier, value, delivery note number");
+    expect(screen.getByLabelText("Purchase rate per litre (USD)")).toHaveValue("");
+    expect(form).toHaveTextContent("Pending: supplier, purchase rate, delivery note number");
     await user.type(screen.getByLabelText("Supplier"), "Kariba Fuel Supplies");
     await user.click(screen.getByRole("button", { name: "Save delivery" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/api/alerts/a9/record-delivery/")).toBeTruthy());
     const body = calls.find((c) => c.path === "/api/alerts/a9/record-delivery/")!.body;
-    expect(body).toMatchObject({ tank: "k1", litres: "6000", supplier: "Kariba Fuel Supplies", value: null, note_number: "" });
+    expect(body).toMatchObject({ tank: "k1", litres: "6000", supplier: "Kariba Fuel Supplies", purchase_rate: null, note_number: "" });
     expect(new Date(body.delivered_at).getTime()).toBe(new Date("2026-11-14T09:59:00Z").getTime());
-    expect(await screen.findByText(/Add the value, delivery note number on the Dip screen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Add the purchase rate, delivery note number on the Dip screen/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not a delivery? Resolve another way" })).toBeInTheDocument();
   });
 

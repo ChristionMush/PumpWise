@@ -66,8 +66,9 @@ Notes:
   passwords, settings, billing, audit, exports, import) are never on the list. A manager adds supervisors to their own
   station and changes the screens only of supervisors there. A supervisor who works shifts never approves their own end.
   Off: supervisors keep their accounts but reach nothing. Off in both Marks; ticked per business on its platform page.
-- Module 9 (added 2026-12-28): deliveries ask for the **purchase rate per litre** (the invoice total is worked out from
-  it), and the owner, only the owner, gets the **Fuel report**: each month's gross profit per station and fuel, with an
+- Module 9 (added 2026-12-28): a delivery cannot be saved without its **purchase rate per litre** (every business is
+  asked for the rate, never the total, but only this module insists on it; a rate is never worked out from an old total),
+  and the owner, only the owner, gets the **Fuel report**: each month's gross profit per station and fuel, with an
   Excel export for filing. Each delivery is a batch with its own rate and the oldest fuel sells first
   (reports/fuel_ledger.py). The owner sets the first month and what the fuel then in each tank cost. At month end the
   difference between the records and the dip is a stock loss or gain, shown apart from the gross profit. Off in both

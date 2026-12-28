@@ -1,8 +1,8 @@
 import uuid
-from decimal import Decimal
 
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from apps.core.models import TenantOwnedModel
 from apps.stations.models import upload_to, validate_currency
@@ -222,20 +222,14 @@ class Delivery(TenantOwnedModel):
     supplier = models.CharField(max_length=120, blank=True, default="")
     note_number = models.CharField(max_length=60, blank=True, default="")
     photo = models.FileField(upload_to=upload_to, null=True, blank=True)  # optional photo of the delivery note
-    # The total on the supplier's invoice, in the station's currency. Blank until known: a delivery can be recorded
-    # from the dips first (the litres matter for the fuel check) and its supplier, value and note number added later.
+    # What was paid in total, in the station's currency: worked out from the purchase rate. The forms asked for it until
+    # 28 Dec 2026, and many typed the price per litre there, so a rate is never worked out from it.
     value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, blank=True, default="")
-    # What was paid per litre (module "fuel_report"), in the same currency. The value is then worked out from it.
+    # What was paid per litre, in the same currency. Blank until known: a delivery can be recorded from the dips first
+    # (the litres matter for the fuel check) and its supplier, purchase rate and note number added later.
     purchase_rate = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     recorded_by = models.ForeignKey("accounts.User", null=True, on_delete=models.PROTECT, related_name="+")
-
-    @property
-    def rate(self):
-        """The purchase rate per litre: as entered, else from the invoice total. None until either is known."""
-        if self.purchase_rate is not None:
-            return self.purchase_rate
-        return None if self.value is None else (self.value / self.litres_received).quantize(Decimal("0.0001"))
 
     class Meta:
         ordering = ["-delivered_at"]
@@ -248,12 +242,17 @@ class Delivery(TenantOwnedModel):
         ]
 
 
-DELIVERY_DETAILS_PENDING = Q(supplier="") | Q(note_number="") | Q(value__isnull=True)
+# An older delivery with a value and no rate only waits for its rate where the Fuel report counts it: from its tank's
+# starting month. (Entering a rate fills the value, so no value means no rate either.)
+DELIVERY_DETAILS_PENDING = (Q(supplier="") | Q(note_number="") | Q(value__isnull=True)
+                            | Q(purchase_rate__isnull=True, delivered_at__date__gte=F("tank__cost_start_month")))
 
 
 def delivery_details_pending(d):
-    """Supplier, value or delivery note number still to be added."""
-    return not d.supplier or not d.note_number or d.value is None
+    """Supplier, purchase rate or delivery note number still to be added (the same rule as DELIVERY_DETAILS_PENDING)."""
+    start = d.tank.cost_start_month
+    in_report = start is not None and timezone.localtime(d.delivered_at).date() >= start
+    return not d.supplier or not d.note_number or d.value is None or (d.purchase_rate is None and in_report)
 
 
 class CashSubmission(TenantOwnedModel):

@@ -354,7 +354,7 @@ def _pool_months(station, pool, sales, deliveries, cal, last, now):
         m = month_after(m)
     spans = [month_span(m, cal) for m in names]
     opening, begins, dipped = _starting_batches(stock, *spans[0])
-    batches = [*opening, *(Batch(_convert(d.rate, d.currency, stock.currency, d.delivered_at) if d.rate is not None else None, d.litres_received, d.delivered_at,
+    batches = [*opening, *(Batch(_convert(d.purchase_rate, d.currency, stock.currency, d.delivered_at) if d.purchase_rate is not None else None, d.litres_received, d.delivered_at,
                                  tank=d.tank.name, supplier=d.supplier, delivery_id=str(d.pk))
                            for d in deliveries if begins < d.delivered_at <= spans[-1][1])]
     sold, unpriced = [], []

@@ -174,7 +174,7 @@ class DeliveryInput(serializers.Serializer):
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     note_number = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
     value = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False, allow_null=True, default=None)
-    # Per litre (module "fuel_report"). The form asks for it; a delivery an older phone saved without one still counts.
+    # Per litre. The form asks for it; a delivery an older phone saved without one still counts.
     purchase_rate = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=Decimal("0.0001"), required=False, allow_null=True, default=None)
     fuel_code = serializers.CharField(max_length=20, required=False, allow_blank=True)  # the fuel the manager says is arriving
 
@@ -262,7 +262,7 @@ class TankReadingSerializer(serializers.ModelSerializer):
 
 
 class DeliveryDetailsInput(serializers.Serializer):
-    """A delivery's supplier, value (or purchase rate) and note number, added after it was recorded."""
+    """A delivery's supplier, purchase rate and note number, added after it was recorded (a value: the older form)."""
 
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True)
     note_number = serializers.CharField(max_length=60, required=False, allow_blank=True)
