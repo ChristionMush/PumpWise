@@ -154,18 +154,3 @@ table.report.log .by{display:block;font-size:.85rem;color:var(--muted)}
 .table.fuel small{display:block;color:var(--muted)}
 .table.fuel tr.delivery td{background:#f0fdf4}.table.fuel tr.stock td{background:#fffaeb}
 .table.fuel tfoot td,.table.fuel tfoot th{font-weight:700;border-top:2px solid var(--green-2)}
-.table.fuel td.lead{white-space:normal}
-/* on a phone each row of these tables is a card: the date, its main figure, then the rest by name, so nothing hides off the side */
-@media (max-width:640px){
-  .fuel-filters .station{grid-column:1/-1}
-  .table.ledger{overflow:visible;margin-top:8px}
-  .table.ledger thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .table.ledger tbody,.table.ledger tfoot{display:block}
-  .table.ledger tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:12px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px}
-  .table.ledger tr.delivery{background:#f0fdf4}.table.ledger tr.stock{background:#fffaeb}.table.ledger tfoot tr{border:2px solid var(--green-2)}
-  .table.ledger td,.table.ledger tfoot th,.table.ledger tfoot td{display:flex;flex-direction:column;justify-content:space-between;padding:0;border:0;background:none;text-align:left;white-space:normal}
-  .table.ledger td:first-child,.table.ledger tfoot th{display:block;grid-column:1/-1;font-weight:700;font-size:1rem}.table.ledger td:first-child small{font-weight:400;font-size:.88rem}
-  .table.ledger td[data-label]::before{content:attr(data-label);display:block;font-size:.8rem;font-weight:400;color:var(--muted)}
-  .table.ledger td.lead{grid-column:1/-1;order:-1;font-size:1.25rem;font-weight:700}.table.ledger td:first-child,.table.ledger tfoot th{order:-2}
-  .table.ledger td.none{display:none}
-}

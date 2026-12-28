@@ -85,11 +85,11 @@ export default function FuelReport() {
     <>
       <h1>Fuel report</h1>
       <section className="card">
-        <div className="filters fuel-filters">
+        <div className="filters">
           <label>Month<input type="month" value={month} max={thisMonth()} onChange={(e) => setMonth(e.target.value)} /></label>
           <label>Fuel<select value={fuel} onChange={(e) => setFuel(e.target.value)}><option value="">All fuels</option>
             {fuels.map((f) => <option key={f.code} value={f.code}>{f.name}</option>)}</select></label>
-          <label className="station">Station<select value={station} onChange={(e) => setStation(e.target.value)}><option value="">All stations</option>
+          <label>Station<select value={station} onChange={(e) => setStation(e.target.value)}><option value="">All stations</option>
             {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         </div>
         <button className="btn" disabled={busy || !report?.ledgers.length} onClick={() => void download()}>{busy ? "Preparing…" : "Download Excel"}</button>
@@ -147,42 +147,27 @@ function FuelSummary({ t }: { t: StationFuel }) {
   );
 }
 
-const COLUMNS = ["Date", "Opening balance", "Volume", "Purchase rate", "Closing balance", "Selling rate", "Profit margin", "Volume sold", "Gross profit"];
-
-/** A row's figures, after its date. On a phone each row is a card (styles.css, .ledger): every figure carries its column's
- *  name, `lead` goes on top, and the ones with nothing to say are left out. */
-function Cells({ values, lead }: { values: string[]; lead: string }) {
-  return <>{values.map((v, i) => {
-    const label = COLUMNS[i + 1];
-    return <td key={label} role="cell" data-label={label} className={v === "" || v === "–" ? "none" : label === lead ? "lead" : undefined}>{v}</td>;
-  })}</>;
-}
-
 function LedgerView({ g, reload }: { g: Ledger; reload: () => Promise<void> }) {
   return (
     <section aria-label={`${g.station_name} ${g.tank}`}>
       <h3>{`${g.station_name} · ${g.tank}`} <span className={g.status === "not_final" ? "warn" : "muted"}>{`· ${STATUS[g.status]}`}</span></h3>
       {g.issues.length > 0 && <ul className="plain">{g.issues.map((i) => <li key={i.text} className={i.blocks ? "warn" : "muted"}>{i.text}</li>)}</ul>}
       {g.rows.length === 0 ? <p className="muted">{`Nothing sold or delivered. ${litres(g.closing)} L in stock.`}</p> : (
-        <table className="table fuel ledger" role="table" aria-label={`Fuel report ${g.station_name} ${g.tank}`}>
-          <thead role="rowgroup"><tr role="row">{COLUMNS.map((c) => <th key={c} role="columnheader">{c}</th>)}</tr></thead>
-          <tbody role="rowgroup">
-            {g.rows.map((r, i) => {
-              const sale = r.kind === "sale";
-              return (
-                <tr key={i} role="row" className={r.kind}>
-                  <td role="cell">{day(r.date)}{r.until !== r.date && ` – ${day(r.until)}`}
-                    {r.kind === "delivery" && <small>{`Delivery${r.supplier ? ` · ${r.supplier}` : ""}`}</small>}
-                    {r.kind === "stock" && <small>{Number(r.volume) < 0 ? "Stock loss at the dip" : "Stock gain at the dip"}</small>}</td>
-                  <Cells values={[litres(r.opening), litres(r.volume), rate(r.purchase_rate), litres(r.closing), rate(r.selling_rate), rate(r.margin), litres(r.sold),
-                    sale && r.profit === null ? "Not known yet" : money(r.profit)]} lead={sale ? "Gross profit" : "Volume"} />
-                </tr>
-              );
-            })}
+        <table className="table fuel" aria-label={`Fuel report ${g.station_name} ${g.tank}`}>
+          <thead><tr><th>Date</th><th>Opening balance</th><th>Volume</th><th>Purchase rate</th><th>Closing balance</th><th>Selling rate</th><th>Profit margin</th><th>Volume sold</th><th>Gross profit</th></tr></thead>
+          <tbody>
+            {g.rows.map((r, i) => (
+              <tr key={i} className={r.kind}>
+                <td>{day(r.date)}{r.until !== r.date && ` – ${day(r.until)}`}
+                  {r.kind === "delivery" && <small>{`Delivery${r.supplier ? ` · ${r.supplier}` : ""}`}</small>}
+                  {r.kind === "stock" && <small>{Number(r.volume) < 0 ? "Stock loss at the dip" : "Stock gain at the dip"}</small>}</td>
+                <td>{litres(r.opening)}</td><td>{litres(r.volume)}</td><td>{rate(r.purchase_rate)}</td><td>{litres(r.closing)}</td><td>{rate(r.selling_rate)}</td>
+                <td>{rate(r.margin)}</td><td>{litres(r.sold)}</td><td>{money(r.profit)}</td>
+              </tr>
+            ))}
           </tbody>
-          <tfoot role="rowgroup"><tr role="row"><th role="rowheader">Total</th>
-            <Cells values={[litres(g.opening), litres(g.totals.bought), "", litres(g.closing), "", rate(g.totals.margin), litres(g.totals.litres),
-              g.totals.profit === null ? "Not known yet" : money(g.totals.profit)]} lead="Gross profit" /></tr></tfoot>
+          <tfoot><tr><th>Total</th><td>{litres(g.opening)}</td><td>{litres(g.totals.bought)}</td><td /><td>{litres(g.closing)}</td><td /><td>{rate(g.totals.margin)}</td>
+            <td>{litres(g.totals.litres)}</td><td>{money(g.totals.profit)}</td></tr></tfoot>
         </table>
       )}
       {g.batches.length > 0 && (
@@ -226,11 +211,11 @@ function History({ rows }: { rows: Report["history"] }) {
   const codes = [...new Set(rows.flatMap((r) => Object.keys(r.by_fuel)))].sort();
   return (
     <section className="card"><h2>Gross profit by month</h2>
-      <table className="table fuel ledger" role="table" aria-label="Gross profit by month">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader">Month</th>{codes.map((c) => <th key={c} role="columnheader">{fuelName(c)}</th>)}</tr></thead>
-        <tbody role="rowgroup">{rows.map((r) => (
-          <tr key={`${r.month}${r.currency}`} role="row"><td role="cell">{monthName(r.month)}</td>{codes.map((c) => (
-            <td key={c} role="cell" data-label={fuelName(c)}>{!(c in r.by_fuel) ? "–" : r.by_fuel[c] === null ? "Not known yet" : `${r.currency} ${money(r.by_fuel[c])}`}</td>))}</tr>
+      <table className="table fuel" aria-label="Gross profit by month">
+        <thead><tr><th>Month</th>{codes.map((c) => <th key={c}>{fuelName(c)}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={`${r.month}${r.currency}`}><td>{monthName(r.month)}</td>{codes.map((c) => (
+            <td key={c}>{!(c in r.by_fuel) ? "–" : r.by_fuel[c] === null ? "Not known yet" : `${r.currency} ${money(r.by_fuel[c])}`}</td>))}</tr>
         ))}</tbody>
       </table>
     </section>
