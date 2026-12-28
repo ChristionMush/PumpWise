@@ -35,7 +35,12 @@ describe("the Fuel report", () => {
     expect(await screen.findByRole("region", { name: "Totals USD" })).toHaveTextContent(/Final.*USD 1\D?077\D59/);
     const table = screen.getByRole("table", { name: "Fuel report Msasa Road Tank 1" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Date", "Opening balance", "Volume", "Purchase rate", "Closing balance", "Selling rate",
-      "Profit margin", "Volume sold", "Gross profit", "Total"]);
+      "Profit margin", "Volume sold", "Gross profit"]);
+    // on a phone each row is a card: the figures carry their names, the profit leads, and empty ones are left out
+    const cells = within(within(table).getAllByRole("row")[2]).getAllByRole("cell");
+    expect(cells[8]).toHaveAttribute("data-label", "Gross profit");
+    expect(cells[8]).toHaveClass("lead");
+    expect(cells[2]).toHaveClass("none");
     expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/Delivery · Zuva/);
     expect(within(table).getAllByRole("row")[2]).toHaveTextContent(/1\D30.*1\D53.*0\D23.*333.*76\D59/);
     expect(screen.getByRole("table", { name: "Gross profit by month" })).toHaveTextContent(/USD 1\D?077\D59/);
@@ -82,6 +87,7 @@ describe("the Fuel report", () => {
       const { unmount } = renderApp("/reports");
       await screen.findByRole("link", { name: "Reports" });
       expect(screen.queryAllByRole("link", { name: "Fuel report" })).toHaveLength(there ? 1 : 0);
+      if (there) expect(within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")[1]).toHaveTextContent("Fuel report");
       unmount();
       if (!there) {
         const page = renderApp("/fuel-report");

@@ -48,10 +48,9 @@ function withExpenses(nav: [string, string][]): [string, string][] {
   return at < 0 ? [...nav, item] : [...nav.slice(0, at), item, ...nav.slice(at)];
 }
 
-/** The owner of a business with the Fuel report: its screen, after Reports. */
-function withFuelReport(nav: [string, string][]): [string, string][] {
-  const at = nav.findIndex(([to]) => to === "/reports") + 1;
-  return [...nav.slice(0, at), ["/fuel-report", "Fuel report"], ...nav.slice(at)];
+/** The owner of a business with the Fuel report: its screen, right after Today, so a phone's menu shows it unscrolled. */
+function withFuelReport([today, ...rest]: [string, string][]): [string, string][] {
+  return [today, ["/fuel-report", "Fuel report"], ...rest];
 }
 
 /** Alerts needing attention (and, for the owner, resolutions to review), refreshed when the page changes. */
