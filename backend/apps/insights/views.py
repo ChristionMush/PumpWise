@@ -129,13 +129,13 @@ class AlertRecordDeliveryView(APIView):
         require(request.user, "tank_records", "Deliveries are recorded by a manager.")
         data = RecordDeliveryInput(data=request.data)
         data.is_valid(raise_exception=True)
-        details = DeliveryDetailsInput(data={k: v for k, v in request.data.items() if k in ("supplier", "note_number", "value") and v not in ("", None)})
+        details = DeliveryDetailsInput(data={k: v for k, v in request.data.items() if k in ("supplier", "note_number", "value", "purchase_rate") and v not in ("", None)})
         details.is_valid(raise_exception=True)
         d, x = data.validated_data, details.validated_data
         split = [(p["tank"], p["litres"]) for p in d["split"]] if d.get("split") else None
         alert, _ = alert_actions.record_missing_delivery(user=request.user, alert=_alert(request, pk), tank_id=d.get("tank"), litres=d.get("litres"),
                                                          split=split, delivered_at=d["delivered_at"], supplier=x.get("supplier", ""), note_number=x.get("note_number", ""),
-                                                         value=x.get("value"), request=request)
+                                                         value=x.get("value"), purchase_rate=x.get("purchase_rate"), request=request)
         return Response(_with_story(alert))
 
 

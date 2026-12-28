@@ -174,6 +174,8 @@ class DeliveryInput(serializers.Serializer):
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     note_number = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
     value = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False, allow_null=True, default=None)
+    # Per litre (module "fuel_report"). The form asks for it; a delivery an older phone saved without one still counts.
+    purchase_rate = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=Decimal("0.0001"), required=False, allow_null=True, default=None)
     fuel_code = serializers.CharField(max_length=20, required=False, allow_blank=True)  # the fuel the manager says is arriving
 
     def validate(self, attrs):
@@ -260,11 +262,12 @@ class TankReadingSerializer(serializers.ModelSerializer):
 
 
 class DeliveryDetailsInput(serializers.Serializer):
-    """A delivery's supplier, value and note number, added after it was recorded."""
+    """A delivery's supplier, value (or purchase rate) and note number, added after it was recorded."""
 
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True)
     note_number = serializers.CharField(max_length=60, required=False, allow_blank=True)
     value = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    purchase_rate = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=Decimal("0.0001"), required=False)
 
 
 class DeliverySerializer(serializers.ModelSerializer):
@@ -278,6 +281,7 @@ class DeliverySerializer(serializers.ModelSerializer):
     class Meta:
         model = Delivery
         fields = ["id", "client_id", "tank", "tank_name", "station_name", "delivered_at", "litres_received", "supplier", "note_number", "value", "currency", "station_currency",
+                  "purchase_rate",
                   "details_pending", "recorded_by", "recorded_by_name", "photo_url"]
 
     def get_details_pending(self, obj):

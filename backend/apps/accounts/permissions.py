@@ -45,6 +45,7 @@ CAPABILITIES = {
     "view_tank_levels": {O, M},
     "view_reconciliation": {O, M},
     "view_reports": {O, M},
+    "view_fuel_report": {O},  # profit: the Fuel Report (module "fuel_report"); managers enter the purchase rates
     "view_dashboard": {O, M},
     "manage_alerts": {O, M},
     "onboarding": {O, M},

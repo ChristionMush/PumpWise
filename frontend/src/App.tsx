@@ -13,6 +13,7 @@ import Dashboard from "./pages/Dashboard";
 import DayLog from "./pages/DayLog";
 import Dip from "./pages/Dip";
 import Expenses from "./pages/Expenses";
+import FuelReport from "./pages/FuelReport";
 import Import from "./pages/Import";
 import DipHistory from "./pages/DipHistory";
 import Prices from "./pages/Prices";
@@ -47,6 +48,12 @@ function withExpenses(nav: [string, string][]): [string, string][] {
   return at < 0 ? [...nav, item] : [...nav.slice(0, at), item, ...nav.slice(at)];
 }
 
+/** The owner of a business with the Fuel report: its screen, after Reports. */
+function withFuelReport(nav: [string, string][]): [string, string][] {
+  const at = nav.findIndex(([to]) => to === "/reports") + 1;
+  return [...nav.slice(0, at), ["/fuel-report", "Fuel report"], ...nav.slice(at)];
+}
+
 /** Alerts needing attention (and, for the owner, resolutions to review), refreshed when the page changes. */
 function useAlertCount(enabled: boolean) {
   const [count, setCount] = useState(0);
@@ -73,13 +80,15 @@ function useApprovalCount(enabled: boolean) {
 function Shell({ children }: { children: ReactNode }) {
   const { user, tenant, branding, billing, logout } = useAuth();
   const expenses = useModule("expenses");
+  const fuelReport = useModule("fuel_report");
   const [tutorial, setTutorial] = useState(() => user?.role === "attendant" && !localStorage.getItem("fs_tutorial_done"));
   useEffect(() => (user && user.role !== "platform_admin" ? startAutoSync() : undefined), [user]);
   const name = branding?.display_name || tenant?.name || t("appName");
   const base = user ? NAV[user.role] : undefined;
   // attendants add their expenses at the end of their shift; managers and owners record theirs on the Expenses screen
-  const nav = user?.role === "supervisor" ? supervisorNav(user, Boolean(expenses))
+  const menu = user?.role === "supervisor" ? supervisorNav(user, Boolean(expenses))
     : base && expenses && user?.role !== "attendant" ? withExpenses(base) : base;
+  const nav = menu && fuelReport && user?.role === "owner" ? withFuelReport(menu) : menu;
   const alertCount = useAlertCount(hasScreen(user, "alerts"));
   const approvalCount = useApprovalCount(hasScreen(user, "approvals"));
   const counts: Record<string, number> = { "/alerts": alertCount, "/approvals": approvalCount };
@@ -128,6 +137,7 @@ export default function App() {
       <Route path="/expenses" element={<Private><Expenses /></Private>} />
       <Route path="/pumps" element={<Private screen="pumps"><Pumps /></Private>} />
       <Route path="/reports" element={<Private screen="reports"><Reports /></Private>} />
+      <Route path="/fuel-report" element={<Private managers><FuelReport /></Private>} />
       <Route path="/day-log" element={<Private managers><DayLog /></Private>} />
       <Route path="/alerts" element={<Private screen="alerts"><Alerts /></Private>} />
       <Route path="/approvals" element={<Private screen="approvals"><Approvals /></Private>} />

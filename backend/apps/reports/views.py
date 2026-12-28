@@ -1,14 +1,18 @@
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import Allow, IsOwner, TankRecords
+from apps.accounts.permissions import Allow, IsOwner, TankRecords, can
 from apps.operations import tradingday
 from apps.operations.models import Shift
 from apps.stations.access import visible_station_ids
+from apps.stations.models import Tank
 
 from . import reconciliation, sales
 from .tank_history import tank_history
@@ -247,3 +251,90 @@ class DayLogView(APIView):
         except (Station.DoesNotExist, ValueError, DjangoValidationError):
             raise ValidationError({"detail": "Choose a station and a day, for example day=2026-10-28."})
         return Response(day_log(station, day))
+
+
+class FuelReportAccess(BasePermission):
+    """The owner, where the business has the module "fuel_report"."""
+
+    message = "The Fuel report is not switched on for this business."
+
+    def has_permission(self, request, view):
+        from apps.tenants import modules
+
+        return can(request.user, "view_fuel_report") and modules.of(request.user.tenant).fuel_report
+
+
+def _month(value):
+    try:
+        year, month = (int(x) for x in str(value or "").split("-"))
+        return date(year, month, 1)
+    except ValueError:
+        raise ValidationError({"month": "Choose a month, like 2026-10."})
+
+
+class FuelReportView(APIView):
+    """The month's gross profit per station and fuel. ?month=2026-10&station=<id>&fuel=PETROL (this month by default)."""
+
+    permission_classes = [FuelReportAccess]
+
+    def report(self, request):
+        from .fuel_ledger import fuel_report
+
+        q, this_month = request.query_params, tradingday.latest_today(visible_station_ids(request.user)).replace(day=1)
+        month = _month(q["month"]) if q.get("month") else this_month
+        if month > this_month:
+            raise ValidationError({"month": "That month has not started yet."})
+        try:
+            return fuel_report(station_ids=_stations(request), month=month, fuel=(q.get("fuel") or "").upper() or None)
+        except DjangoValidationError:  # not a station id
+            raise ValidationError({"station": "Not available."})
+
+    def get(self, request):
+        return Response(self.report(request))
+
+
+class FuelReportExportView(FuelReportView):
+    """The same month and filters as an Excel workbook, for filing."""
+
+    def get(self, request):
+        from django.http import HttpResponse
+
+        from apps.stations.models import Station
+
+        from .fuel_export import build_fuel_export
+
+        report = self.report(request)
+        station = Station.objects.filter(pk=request.query_params["station"]).first() if request.query_params.get("station") else None
+        title = station.name if station else "All stations"
+        fuel = f" - {report['ledgers'][0]['fuel']}" if request.query_params.get("fuel") and report["ledgers"] else ""
+        resp = HttpResponse(build_fuel_export(report, title), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = f'attachment; filename="Fuel report - {title}{fuel} - {report["month"]}.xlsx"'
+        return resp
+
+
+class FuelReportStartView(APIView):
+    """Where the report starts: {"month": "2026-03", "rates": [{"tank": <id>, "rate": "1.30"}]}. The rate is what the fuel
+    already in the tank cost per litre. Can be set again to correct it."""
+
+    permission_classes = [FuelReportAccess]
+
+    def post(self, request):
+        from .fuel_ledger import set_start
+
+        data = FuelStartInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        month = _month(data.validated_data["month"])
+        if month > tradingday.latest_today(None).replace(day=1):
+            raise ValidationError({"month": "That month has not started yet."})
+        set_start(user=request.user, month=month, rates=[(r["tank"], r["rate"]) for r in data.validated_data["rates"]], request=request)
+        return Response({"month": month.strftime("%Y-%m")})
+
+
+class _FuelStartRate(serializers.Serializer):
+    tank = serializers.PrimaryKeyRelatedField(queryset=Tank.objects.all())
+    rate = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=Decimal("0.0001"))
+
+
+class FuelStartInput(serializers.Serializer):
+    month = serializers.CharField()
+    rates = _FuelStartRate(many=True, allow_empty=False)

@@ -14,4 +14,7 @@ urlpatterns = [
     path("reports/days/", views.DaysReportView.as_view()),
     path("reports/pumps/", views.PumpReportView.as_view()),
     path("reports/day-log/", views.DayLogView.as_view()),
+    path("reports/fuel/", views.FuelReportView.as_view()),
+    path("reports/fuel/export/", views.FuelReportExportView.as_view()),
+    path("reports/fuel/start/", views.FuelReportStartView.as_view()),
 ]

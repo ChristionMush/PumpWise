@@ -1408,9 +1408,10 @@ def record_expense(*, user, station, category, amount, currency=None, note="", s
 DUPLICATE_DELIVERY_WITHIN = timedelta(hours=6)  # the same tank, note and litres this close together is one delivery
 
 
-def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_number="", value=None, client_id=None):
+def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_number="", value=None, purchase_rate=None, client_id=None):
     """Fuel received. Idempotent on the phone's client_id (rule 8). Supplier, value and note number may follow later
-    (complete_delivery). The value is the invoice total, in the station's currency."""
+    (complete_delivery). The value is the invoice total, in the station's currency; with a purchase rate per litre
+    (module "fuel_report") and no value given, it is rate x litres."""
     if client_id and (existing := Delivery.objects.filter(client_id=client_id).first()):
         return existing
     at, amount, note = delivered_at or timezone.now(), Decimal(str(litres)).quantize(THREE), note_number.strip()
@@ -1424,10 +1425,12 @@ def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_
             when = timezone.localtime(same.delivered_at).strftime("%d %b %H:%M")
             raise ValidationError({"detail": f"This delivery is already recorded: {tank.name}, {amount:,.0f} L, note {same.note_number}, "
                                              f"at {when} by {same.recorded_by.full_name}. It was not recorded again."})
+    if purchase_rate is not None and value is None:
+        value = _invoice_total(purchase_rate, amount)
     row = Delivery.objects.create(
         tenant_id=tank.tenant_id, client_id=client_id, tank=tank, litres_received=amount,
         delivered_at=at, supplier=supplier.strip(), note_number=note, recorded_by=user,
-        value=value, currency=tank.station.pricing_currency if value is not None else "",
+        value=value, currency=tank.station.pricing_currency if value is not None else "", purchase_rate=purchase_rate,
     )
     from .rollups import on_tank_changed
 
@@ -1435,21 +1438,32 @@ def record_delivery(*, user, tank, litres, delivered_at=None, supplier="", note_
     return row
 
 
-def complete_delivery(*, user, delivery, supplier=None, note_number=None, value=None, request=None):
-    """Add or correct a delivery's supplier, value and note number. Its litres and time stay as recorded: they are what
-    the fuel check runs on."""
+def _invoice_total(rate, litres):
+    return max((rate * litres).quantize(TWO), TWO)
+
+
+def _delivery_details(d):
+    return {"supplier": d.supplier, "note_number": d.note_number, "value": str(d.value) if d.value is not None else None,
+            **({"purchase_rate": str(d.purchase_rate)} if d.purchase_rate is not None else {})}
+
+
+def complete_delivery(*, user, delivery, supplier=None, note_number=None, value=None, purchase_rate=None, request=None):
+    """Add or correct a delivery's supplier, value, purchase rate and note number. Its litres and time stay as recorded:
+    they are what the fuel check runs on. A new rate gives a new value; a new value on its own replaces the rate."""
     from apps.audit import services as audit
 
-    before = {"supplier": delivery.supplier, "note_number": delivery.note_number, "value": str(delivery.value) if delivery.value is not None else None}
+    before = _delivery_details(delivery)
     if supplier is not None:
         delivery.supplier = supplier.strip()
     if note_number is not None:
         delivery.note_number = note_number.strip()
+    if purchase_rate is not None and value is None:
+        value = _invoice_total(purchase_rate, delivery.litres_received)
     if value is not None:
         delivery.value, delivery.currency = value, delivery.currency or delivery.tank.station.pricing_currency
-    after = {"supplier": delivery.supplier, "note_number": delivery.note_number, "value": str(delivery.value) if delivery.value is not None else None}
-    if changes := audit.diff(before, after):
-        delivery.save(update_fields=["supplier", "note_number", "value", "currency", "updated_at"])
+        delivery.purchase_rate = purchase_rate
+    if changes := audit.diff(before, _delivery_details(delivery)):
+        delivery.save(update_fields=["supplier", "note_number", "value", "currency", "purchase_rate", "updated_at"])
         audit.log("delivery_details_added", actor=user, obj=delivery, request=request, changes=changes)
     return delivery
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../api";
+import { useModule } from "../auth";
 import { ErrorNote } from "../components";
 import { enqueue, uuid } from "../offline";
 import { chartOf, litresFromChart, offChart, type Chart } from "../dipChart";
@@ -34,7 +35,8 @@ export default function Dip() {
   const [tankId, setTankId] = useState("");
   const [litres, setLitres] = useState("");
   const [dipMm, setDipMm] = useState("");
-  const [delivered, setDelivered] = useState({ fuel: "", tank: "", litres: "", supplier: "", note: "", value: "" });
+  const [delivered, setDelivered] = useState({ fuel: "", tank: "", litres: "", supplier: "", note: "", value: "", rate: "" });
+  const asksRate = Boolean(useModule("fuel_report")); // the purchase rate per litre instead of the invoice total
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -144,9 +146,10 @@ export default function Dip() {
     if (!delivered.fuel) return setError("Choose the fuel being received.");
     if (!deliveryTank) return setError("Choose the tank the fuel goes into.");
     if (!delivered.litres) return setError("Enter the litres received.");
+    if (asksRate && !(Number(delivered.rate) > 0)) return setError("Enter the purchase rate per litre.");
     await enqueue("delivery", { client_id: uuid(), tank: deliveryTank, fuel_code: delivered.fuel, litres: delivered.litres, delivered_at: new Date().toISOString(),
-      supplier: delivered.supplier, note_number: delivered.note, value: delivered.value || null });
-    setDelivered({ fuel: "", tank: "", litres: "", supplier: "", note: "", value: "" }); setError(null); setMsg("Delivery saved.");
+      supplier: delivered.supplier, note_number: delivered.note, ...(asksRate ? { purchase_rate: delivered.rate } : { value: delivered.value || null }) });
+    setDelivered({ fuel: "", tank: "", litres: "", supplier: "", note: "", value: "", rate: "" }); setError(null); setMsg("Delivery saved.");
   };
 
   return (
@@ -205,9 +208,10 @@ export default function Dip() {
         <label>Litres received<input inputMode="decimal" value={delivered.litres} onChange={(e) => setDelivered({ ...delivered, litres: e.target.value })} /></label>
         <label>Supplier<input value={delivered.supplier} onChange={(e) => setDelivered({ ...delivered, supplier: e.target.value })} /></label>
         <label>Delivery note no.<input value={delivered.note} onChange={(e) => setDelivered({ ...delivered, note: e.target.value })} /></label>
-        <label>{`Value (${deliveryCurrency})`}
-          <input inputMode="decimal" value={delivered.value} onChange={(e) => setDelivered({ ...delivered, value: e.target.value.replace(",", ".") })} placeholder="Invoice total" /></label>
-        <p className="muted">Supplier, value and note number can be added later if you do not have them yet.</p>
+        {asksRate ? <RateField currency={deliveryCurrency} rate={delivered.rate} litres={delivered.litres} onChange={(rate) => setDelivered({ ...delivered, rate })} />
+          : <label>{`Value (${deliveryCurrency})`}
+            <input inputMode="decimal" value={delivered.value} onChange={(e) => setDelivered({ ...delivered, value: e.target.value.replace(",", ".") })} placeholder="Invoice total" /></label>}
+        <p className="muted">{`Supplier${asksRate ? "" : ", value"} and note number can be added later if you do not have them yet.`}</p>
         <button className="btn">Save delivery</button></form>
 
       <PendingDeliveries />
@@ -224,6 +228,16 @@ export default function Dip() {
   );
 }
 
+/** What the fuel cost per litre, with the total it makes, so a slip in the decimals shows before it is saved. */
+export function RateField({ currency, rate, litres, onChange }: { currency: string; rate: string; litres: string; onChange: (rate: string) => void }) {
+  const total = Number(rate) * Number(litres.replace(",", "."));
+  return (<>
+    <label>{`Purchase rate per litre (${currency})`}
+      <input inputMode="decimal" value={rate} onChange={(e) => onChange(e.target.value.replace(",", "."))} placeholder="For example 1.335" /></label>
+    {total > 0 && <p className="muted">{`Invoice total: ${currency} ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</p>}
+  </>);
+}
+
 interface PendingDelivery {
   id: string; tank_name: string; station_name: string; delivered_at: string; litres_received: string; supplier: string; note_number: string;
   value: string | null; station_currency: string;
@@ -233,25 +247,27 @@ interface PendingDelivery {
  *  add them here. The litres and time stay as recorded. */
 function PendingDeliveries() {
   const [rows, setRows] = useState<PendingDelivery[] | null>(null);
+  const asksRate = useModule("fuel_report");
   const load = () => api<PendingDelivery[]>("/api/deliveries/?pending=1").then(setRows).catch(() => setRows([]));
   useEffect(() => { void load(); }, []);
   if (!rows?.length) return null;
   return (
     <section className="card form" aria-label="Deliveries waiting for details">
       <h2>Deliveries waiting for details</h2>
-      <p className="muted">Add the supplier, value and delivery note number when you have them.</p>
+      <p className="muted">{`Add the supplier, ${asksRate ? "purchase rate" : "value"} and delivery note number when you have them.`}</p>
       {rows.map((r) => <PendingRow key={r.id} row={r} saved={load} />)}
     </section>
   );
 }
 
 function PendingRow({ row, saved }: { row: PendingDelivery; saved: () => Promise<void> }) {
-  const [d, setD] = useState({ supplier: row.supplier, value: row.value ?? "", note: row.note_number });
+  const [d, setD] = useState({ supplier: row.supplier, value: row.value ?? "", note: row.note_number, rate: "" });
+  const needsRate = Boolean(useModule("fuel_report")) && row.value === null; // one with a value has its rate from it
   const [error, setError] = useState<string | null>(null);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const body = { supplier: d.supplier.trim(), note_number: d.note.trim(), ...(d.value ? { value: d.value } : {}) };
+    const body = { supplier: d.supplier.trim(), note_number: d.note.trim(), ...(needsRate ? (d.rate ? { purchase_rate: d.rate } : {}) : d.value ? { value: d.value } : {}) };
     try { await api(`/api/deliveries/${row.id}/`, { method: "PATCH", body }); await saved(); } catch (err) { setError(errorMessage(err)); }
   };
   const when = new Date(row.delivered_at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -259,7 +275,8 @@ function PendingRow({ row, saved }: { row: PendingDelivery; saved: () => Promise
     <form onSubmit={save} className="form" aria-label={`Delivery ${row.station_name} ${row.tank_name} ${when}`}>
       <h3>{`${row.station_name} · ${row.tank_name} · ${Number(row.litres_received).toLocaleString()} L · ${when}`}</h3>
       <label>Supplier<input value={d.supplier} placeholder="Pending" onChange={(e) => setD({ ...d, supplier: e.target.value })} /></label>
-      <label>{`Value (${row.station_currency})`}<input inputMode="decimal" value={d.value} placeholder="Pending" onChange={(e) => setD({ ...d, value: e.target.value.replace(",", ".") })} /></label>
+      {needsRate ? <RateField currency={row.station_currency} rate={d.rate} litres={row.litres_received} onChange={(rate) => setD({ ...d, rate })} />
+        : <label>{`Value (${row.station_currency})`}<input inputMode="decimal" value={d.value} placeholder="Pending" onChange={(e) => setD({ ...d, value: e.target.value.replace(",", ".") })} /></label>}
       <label>Delivery note no.<input value={d.note} placeholder="Pending" onChange={(e) => setD({ ...d, note: e.target.value })} /></label>
       <button className="btn">Save details</button>
       <ErrorNote message={error} />

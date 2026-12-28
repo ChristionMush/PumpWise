@@ -96,10 +96,15 @@ class Tank(TenantOwnedModel):
     reserve_litres = models.DecimalField(max_digits=12, decimal_places=3, default=0, validators=[MinValueValidator(0)])
     data_source = models.CharField(max_length=10, choices=DataSource.choices, default=DataSource.MANUAL)
     qr_token = models.CharField(max_length=24, default=new_qr_token, editable=False)
+    # The Fuel Report's starting point, set by the owner: the first month it covers (its first day) and what the fuel
+    # already in the tank then cost per litre, in the station's currency. Every later rate comes from the deliveries.
+    cost_start_month = models.DateField(null=True, blank=True)
+    cost_start_rate = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
 
     class Meta:
         ordering = ["station__name", "name"]
         constraints = [
+            models.CheckConstraint(condition=Q(cost_start_rate__isnull=True) | Q(cost_start_rate__gt=0), name="tank_cost_start_rate_positive"),
             models.UniqueConstraint(F("station"), Lower("name"), condition=Q(deleted_at__isnull=True), name="tank_name_unique_per_station"),
             models.UniqueConstraint(F("tenant"), "qr_token", name="tank_qr_unique_per_tenant"),
             models.CheckConstraint(condition=Q(reserve_litres__lte=F("capacity_litres")), name="tank_reserve_within_capacity"),

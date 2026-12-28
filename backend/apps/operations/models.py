@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.db import models
 from django.db.models import F, Q
@@ -225,7 +226,16 @@ class Delivery(TenantOwnedModel):
     # from the dips first (the litres matter for the fuel check) and its supplier, value and note number added later.
     value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, blank=True, default="")
+    # What was paid per litre (module "fuel_report"), in the same currency. The value is then worked out from it.
+    purchase_rate = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     recorded_by = models.ForeignKey("accounts.User", null=True, on_delete=models.PROTECT, related_name="+")
+
+    @property
+    def rate(self):
+        """The purchase rate per litre: as entered, else from the invoice total. None until either is known."""
+        if self.purchase_rate is not None:
+            return self.purchase_rate
+        return None if self.value is None else (self.value / self.litres_received).quantize(Decimal("0.0001"))
 
     class Meta:
         ordering = ["-delivered_at"]
@@ -233,6 +243,7 @@ class Delivery(TenantOwnedModel):
         constraints = [
             models.CheckConstraint(condition=Q(litres_received__gt=0), name="delivery_positive"),
             models.CheckConstraint(condition=Q(value__isnull=True) | Q(value__gt=0), name="delivery_value_positive"),
+            models.CheckConstraint(condition=Q(purchase_rate__isnull=True) | Q(purchase_rate__gt=0), name="delivery_purchase_rate_positive"),
             models.UniqueConstraint(F("tenant"), "client_id", condition=Q(client_id__isnull=False), name="delivery_client_id_unique"),
         ]
 

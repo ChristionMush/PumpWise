@@ -305,11 +305,12 @@ def delivery_form(alert):
 
 
 @transaction.atomic
-def record_missing_delivery(*, user, alert, delivered_at, tank_id=None, litres=None, split=None, supplier="", note_number="", value=None, request=None):
+def record_missing_delivery(*, user, alert, delivered_at, tank_id=None, litres=None, split=None, supplier="", note_number="", value=None, purchase_rate=None,
+                            request=None):
     """Record the delivery the alert found missing, and close the alert ("The delivery was recorded"). Into one tank
     (tank_id, litres), or split over the tanks of its fuel pool (split: [(tank_id, litres)], one delivery per tank given
     litres). The time must fall between the two dips, so the fuel check balances. Supplier, value and note number may
-    be added later; they go on each tank's delivery."""
+    be added later; they go on each tank's delivery. A purchase rate per litre is the same on every part."""
     from decimal import Decimal
 
     from apps.audit import services as audit
@@ -336,7 +337,8 @@ def record_missing_delivery(*, user, alert, delivered_at, tank_id=None, litres=N
         # the invoice total is shared by litres, so the tanks' deliveries add up to it (the last takes the cents left)
         share = None if value is None else (left if i == len(parts) - 1 else (Decimal(value) * part / total).quantize(Decimal("0.01")))
         left = None if value is None else left - share
-        row = services.record_delivery(user=user, tank=tank, litres=part, delivered_at=delivered_at, supplier=supplier, note_number=note_number, value=share or None)
+        row = services.record_delivery(user=user, tank=tank, litres=part, delivered_at=delivered_at, supplier=supplier, note_number=note_number,
+                                       value=share or None, purchase_rate=purchase_rate)
         audit.log("delivery_recorded", actor=user, obj=row, request=request,
                   changes={"litres": str(row.litres_received), "tank": tank.name, "from_alert": str(alert.pk)})
         rows.append((tank, row))

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../api";
-import { useAuth } from "../auth";
+import { useAuth, useModule } from "../auth";
 import { Badge, ErrorNote } from "../components";
+import { RateField } from "./Dip";
 
 interface Reason { code: string; label: string; write_off: boolean }
 /** A missing delivery's form, filled from the dips by the server. */
@@ -150,15 +151,16 @@ const localInput = (iso: string) => {
 /** The delivery the dips say came in, ready to save: litres, fuel and tank from the dips, a time between them.
  *  Supplier, value and the delivery note number can be left blank and added later on the Dip screen. */
 function RecordDelivery({ alertId, form, act }: { alertId: string; form: DeliveryForm; act: (p: string, b: any, done: string) => Promise<void> }) {
-  const [d, setD] = useState({ tank: form.tank, litres: String(Number(form.litres)), at: localInput(form.delivered_at), supplier: "", value: "", note: "" });
+  const [d, setD] = useState({ tank: form.tank, litres: String(Number(form.litres)), at: localInput(form.delivered_at), supplier: "", value: "", note: "", rate: "" });
+  const asksRate = Boolean(useModule("fuel_report"));
   // Joined tanks: the litres per tank, from each tank's own dips (form.split); empty when the dips cannot tell.
   const splitting = (form.split?.length ?? 0) > 0;
   const [parts, setParts] = useState<Record<string, string>>(() => Object.fromEntries((form.split ?? []).map((p) => [p.tank, String(Number(p.litres))])));
   const splitTotal = Object.values(parts).reduce((s, v) => s + (Number(v) || 0), 0);
-  const pending = [!d.supplier.trim() && "supplier", !d.value && "value", !d.note.trim() && "delivery note number"].filter(Boolean) as string[];
+  const pending = [!d.supplier.trim() && "supplier", !asksRate && !d.value && "value", !d.note.trim() && "delivery note number"].filter(Boolean) as string[];
   const into = splitting ? { split: Object.entries(parts).map(([tank, litres]) => ({ tank, litres: litres || "0" })) } : { tank: d.tank, litres: d.litres };
   const save = () => void act(`/api/alerts/${alertId}/record-delivery/`, {
-    ...into, delivered_at: new Date(d.at).toISOString(), supplier: d.supplier.trim(), value: d.value || null, note_number: d.note.trim(),
+    ...into, delivered_at: new Date(d.at).toISOString(), supplier: d.supplier.trim(), ...(asksRate ? { purchase_rate: d.rate } : { value: d.value || null }), note_number: d.note.trim(),
   }, pending.length ? `Delivery recorded. Add the ${pending.join(", ")} on the Dip screen when you have them.` : "Delivery recorded.");
   const ready = splitting ? splitTotal > 0 && Object.values(parts).every((v) => v === "" || Number(v) >= 0) : !!d.litres && Number(d.litres) > 0;
   return (
@@ -183,10 +185,11 @@ function RecordDelivery({ alertId, form, act }: { alertId: string; form: Deliver
       <label>Delivered at<input type="datetime-local" value={d.at} min={localInput(form.from)} max={localInput(form.to)} onChange={(e) => setD({ ...d, at: e.target.value })} required /></label>
       <p className="muted">Between the two dips, so the fuel check balances.</p>
       <label>Supplier<input value={d.supplier} placeholder="Pending" onChange={(e) => setD({ ...d, supplier: e.target.value })} /></label>
-      <label>{`Value (${form.currency})`}<input inputMode="decimal" value={d.value} placeholder="Pending" onChange={(e) => setD({ ...d, value: e.target.value.replace(",", ".") })} /></label>
+      {asksRate ? <RateField currency={form.currency} rate={d.rate} litres={splitting ? String(splitTotal) : d.litres} onChange={(rate) => setD({ ...d, rate })} />
+        : <label>{`Value (${form.currency})`}<input inputMode="decimal" value={d.value} placeholder="Pending" onChange={(e) => setD({ ...d, value: e.target.value.replace(",", ".") })} /></label>}
       <label>Delivery note no.<input value={d.note} placeholder="Pending" onChange={(e) => setD({ ...d, note: e.target.value })} /></label>
       {pending.length > 0 && <p className="muted">{`Pending: ${pending.join(", ")}. You can save now and add them later.`}</p>}
-      <button className="btn primary" disabled={!ready || !d.at}>Save delivery</button>
+      <button className="btn primary" disabled={!ready || !d.at || (asksRate && !(Number(d.rate) > 0))}>Save delivery</button>
     </form>
   );
 }

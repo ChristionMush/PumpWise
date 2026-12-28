@@ -38,6 +38,7 @@ Shifts with meter numbers and cash hand-in · shift-end approval and undo reques
 | 6 | **Start before approval** | on/off | | off | on | | `start_before_approval` |
 | 7 | **Low stock only when every tank is low** | on/off | | off | on | | `low_stock_every_tank` |
 | 8 | **Site supervisors** | on/off | | off | off | | `site_supervisors` |
+| 9 | **Fuel report** | on/off | | off | off | | `fuel_report` |
 
 Notes:
 - Module 1 is the only one that has to be settled before the first shift. Changing it is refused while a shift is open, because it moves the stations. The others take effect straight away: a station open day and night nearly always has a shift open, so the same guard would block them for good.
@@ -65,6 +66,12 @@ Notes:
   passwords, settings, billing, audit, exports, import) are never on the list. A manager adds supervisors to their own
   station and changes the screens only of supervisors there. A supervisor who works shifts never approves their own end.
   Off: supervisors keep their accounts but reach nothing. Off in both Marks; ticked per business on its platform page.
+- Module 9 (added 2026-12-28): deliveries ask for the **purchase rate per litre** (the invoice total is worked out from
+  it), and the owner, only the owner, gets the **Fuel report**: each month's gross profit per station and fuel, with an
+  Excel export for filing. Each delivery is a batch with its own rate and the oldest fuel sells first
+  (reports/fuel_ledger.py). The owner sets the first month and what the fuel then in each tank cost. At month end the
+  difference between the records and the dip is a stock loss or gain, shown apart from the gross profit. Off in both
+  Marks; ticked per business on its platform page.
 
 ## Wanted but not built yet
 

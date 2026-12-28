@@ -94,6 +94,19 @@ def set_site_supervisors(*, tenant, on, actor=None, request=None):
                   changes={"site_supervisors": [before, tenant.site_supervisors]})
 
 
+def set_fuel_report(*, tenant, on, actor=None, request=None):
+    """Turn the Fuel Report (module "fuel_report") on or off for a business. Off hides the screen and stops asking for
+    purchase rates; the rates already recorded stay."""
+    if tenant.fuel_report == bool(on):
+        return
+    with transaction.atomic(), tenant_scope(tenant.id):
+        before = tenant.fuel_report
+        tenant.fuel_report = bool(on)
+        tenant.save(update_fields=["fuel_report", "updated_at"])
+        audit.log("tenant_fuel_report_set", actor=actor, tenant_id=tenant.id, obj=tenant, request=request,
+                  changes={"fuel_report": [before, tenant.fuel_report]})
+
+
 SHIFT_OPTIONS = ("attendants_pick_pumps", "dip_at_shift_end", "attendants_see_dip_litres", "close_day_at_change", "start_before_approval",
                   "low_stock_every_tank")
 
@@ -188,3 +201,5 @@ def apply_modules(*, tenant, values, actor=None, request=None):
         set_shift_options(tenant=tenant, changes={k: target[k] for k in SHIFT_OPTIONS if k in target}, actor=actor, request=request)
         if "site_supervisors" in target:
             set_site_supervisors(tenant=tenant, on=target["site_supervisors"], actor=actor, request=request)
+        if "fuel_report" in target:
+            set_fuel_report(tenant=tenant, on=target["fuel_report"], actor=actor, request=request)

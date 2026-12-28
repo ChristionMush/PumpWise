@@ -528,7 +528,7 @@ class DeliveryView(APIView):
         d = data.validated_data
         _check_station(request.user, d["tank"].station)
         existed = bool(d.get("client_id")) and Delivery.objects.filter(client_id=d["client_id"]).exists()
-        row = services.record_delivery(user=request.user, tank=d["tank"], litres=d["litres"], delivered_at=d.get("delivered_at"), supplier=d["supplier"], note_number=d["note_number"], value=d.get("value"), client_id=d.get("client_id"))
+        row = services.record_delivery(user=request.user, tank=d["tank"], litres=d["litres"], delivered_at=d.get("delivered_at"), supplier=d["supplier"], note_number=d["note_number"], value=d.get("value"), purchase_rate=d.get("purchase_rate"), client_id=d.get("client_id"))
         if not existed:
             audit.log("delivery_recorded", actor=request.user, obj=row, changes={"litres": str(row.litres_received), "tank": d["tank"].name}, request=request)
         return Response(DeliverySerializer(row).data, status=status.HTTP_200_OK if existed else status.HTTP_201_CREATED)
@@ -550,7 +550,7 @@ class DeliveryDetailView(APIView):
         data.is_valid(raise_exception=True)
         d = data.validated_data
         row = services.complete_delivery(user=request.user, delivery=delivery, supplier=d.get("supplier"), note_number=d.get("note_number"),
-                                         value=d.get("value"), request=request)
+                                         value=d.get("value"), purchase_rate=d.get("purchase_rate"), request=request)
         return Response(DeliverySerializer(row).data)
 
 
@@ -626,7 +626,7 @@ def _apply(user, kind, p):
         else:
             d = _valid(DeliveryInput, p)
             _check_station(user, d["tank"].station)
-            row = services.record_delivery(user=user, tank=d["tank"], litres=d["litres"], delivered_at=d.get("delivered_at"), supplier=d["supplier"], note_number=d["note_number"], value=d.get("value"), client_id=d.get("client_id"))
+            row = services.record_delivery(user=user, tank=d["tank"], litres=d["litres"], delivered_at=d.get("delivered_at"), supplier=d["supplier"], note_number=d["note_number"], value=d.get("value"), purchase_rate=d.get("purchase_rate"), client_id=d.get("client_id"))
         return {"id": str(row.pk)}
 
     handlers = {"shift_end", "checkpoint", "shift_join", "shift_leave", "shift_cash", "shift_close", "pump_reassign"}
