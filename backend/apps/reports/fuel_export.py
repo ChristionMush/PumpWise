@@ -94,18 +94,15 @@ def build_fuel_export(report, title):
         _line(ws, [g["station_name"], g["tank"], g["fuel"], g["currency"], *figures(g["totals"]), STATUS[g["status"]]], money)
     names = {g["fuel_code"]: g["fuel"] for g in report["ledgers"]}
     for t in report["totals"]:
-        if t["fuel_code"] is None:
-            _line(ws, ["Total", "", "All fuels", t["currency"], *figures(t), ""], money, bold=True)
-        else:
-            _line(ws, ["Total", "", names[t["fuel_code"]], t["currency"], *figures(t), ""], money, bold=True)
+        _line(ws, ["Total", "", names[t["fuel_code"]], t["currency"], *figures(t), ""], money, bold=True)
     if not report["ledgers"]:
         _line(ws, ["The report has not started for this month."])
     ws.append([])
     codes = sorted({c for h in report["history"] for c in h["by_fuel"]})
-    _line(ws, ["Gross profit by month", "Currency", *(names.get(c, c.title()) for c in codes), "Total"], head=True)
+    _line(ws, ["Gross profit by month", "Currency", *(names.get(c, c.title()) for c in codes)], head=True)
     for h in report["history"]:
-        _line(ws, [date.fromisoformat(h["month"] + "-01"), h["currency"], *(_n(h["by_fuel"].get(c)) for c in codes), _n(h["profit"])],
-              ["mmm yyyy", None, *(MONEY for _ in codes), MONEY])
+        _line(ws, [date.fromisoformat(h["month"] + "-01"), h["currency"], *(_n(h["by_fuel"].get(c)) for c in codes)],
+              ["mmm yyyy", None, *(MONEY for _ in codes)])
     _widths(ws, [24, 18, 14, 14, 14, 14, 14, 18, 14, 16, 14, 14, 24, 30])
 
     used = {"summary"}

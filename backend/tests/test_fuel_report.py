@@ -138,7 +138,7 @@ def test_the_month_as_the_owner_sees_it(march):
         ("2026-03-04", "sale", "1.3350", "1.5600", "0.2250", "873.000", g["rows"][3]["profit"], "5009.000")]
     t = g["totals"]
     assert D(t["profit"]) == sum(D(x["profit"]) for x in g["rows"] if x["profit"]) and abs(D(t["profit"]) - D("1077.585")) < D("0.01")
-    assert D(t["sales"]) - D(t["cost"]) == D(t["profit"]) and r["history"][0]["profit"] == t["profit"]
+    assert D(t["sales"]) - D(t["cost"]) == D(t["profit"]) and r["history"][0]["by_fuel"] == {"PETROL": t["profit"]}
     sales = client_for(march[Role.OWNER]).get("/api/reports/daily-sales/", {"date_from": "2026-03-01", "date_to": "2026-03-31"}).json()["totals"]
     assert (sales["litres"], sales["amount_by_currency"]["USD"]) == (t["litres"], t["sales"])  # the same as the Sales report
     assert [(b["rate"], b["left"], b["finished"]) for b in g["batches"]] == [("1.3000", "0.000", "2026-03-01"), ("1.3350", "5009.000", None)]
@@ -194,10 +194,18 @@ def test_filters_and_the_excel_file(march):
     station = str(march["fc"].station.pk)
     assert [g["fuel_code"] for g in report(march, station=station)["ledgers"]] == ["DIESEL", "PETROL"]
     assert [g["fuel_code"] for g in report(march, fuel="petrol")["ledgers"]] == ["PETROL"]
+    r = report(march)  # each fuel has its own figures at the station: nothing added across fuels
+    assert [(x["station"], x["fuel_code"], x["status"]) for x in r["by_station"]] == [(station, g["fuel_code"], g["status"]) for g in r["ledgers"]]
+    assert [{k: x[k] for k in g["totals"]} for x, g in zip(r["by_station"], r["ledgers"], strict=True)] == [g["totals"] for g in r["ledgers"]]
+    assert [x["litres"] for x in r["by_station"]] == ["0.000", "5332.000"]
+    assert [t["fuel_code"] for t in r["totals"]] == ["DIESEL", "PETROL"]
     res = owner.get("/api/reports/fuel/export/", {"month": "2026-03", "station": station})
     assert res.status_code == 200 and "Fuel report - Main Station - 2026-03.xlsx" in res["Content-Disposition"]
     wb = load_workbook(io.BytesIO(res.content))
     assert wb.sheetnames == ["Summary", "Diesel", "Petrol"]
+    summary = [r for r in wb["Summary"].iter_rows(values_only=True)]
+    assert [r[2] for r in summary if r[0] == "Total"] == ["Diesel", "Petrol"]  # no line for the fuels together
+    assert [c for c in next(r for r in summary if r[0] == "Gross profit by month") if c] == ["Gross profit by month", "Currency", "Diesel", "Petrol"]
     rows = [r for r in wb["Petrol"].iter_rows(values_only=True)]
     head = next(i for i, r in enumerate(rows) if r[0] == "Date")
     assert rows[head][:9] == ("Date", "Opening Balance", "Volume", "Purchase Rate", "Closing Balance", "Selling Rate", "Profit Margin", "Volume Sold", "Gross Profit")

@@ -397,14 +397,20 @@ def _issues(m, now, begins, dipped, unpriced, held_back, cal):
     return out
 
 
+def _status(statuses):
+    """One status for several tanks: the month still running, then anything not final, then final."""
+    return next((s for s in ("so_far", "not_final", "final") if s in statuses), None)
+
+
 def fuel_report(*, station_ids, month, fuel=None):
-    """The chosen month per station and fuel, its totals per currency, the profit of the months before it, and where each
-    tank's report starts. Call inside the tenant's database context."""
+    """The chosen month per station and fuel (by_station: its totals there, all tanks of that fuel), its
+    totals per fuel and currency, each fuel's profit in the months before it, and where each tank's report starts. Fuels are
+    never added together. Call inside the tenant's database context."""
     now = timezone.now()
     stations = Station.objects.filter(status="active").order_by("name")
     if station_ids is not None:
         stations = stations.filter(pk__in=station_ids)
-    ledgers, setup, totals, history = [], [], {}, {}
+    ledgers, setup, totals, history, by_station = [], [], {}, {}, {}
     earliest = month
     for _ in range(HISTORY - 1):
         earliest = (earliest - timedelta(days=1)).replace(day=1)
@@ -434,8 +440,9 @@ def fuel_report(*, station_ids, month, fuel=None):
                 held_back = list(_held_back(station, m.end, now))
             issues = _issues(m, now, begins, dipped, unpriced, held_back, cal)
             money = _money(m)
-            for key in ((currency, None), (currency, code)):
-                into = totals.setdefault(key, {})
+            here = by_station.setdefault((station.pk, code), {"station": str(station.pk), "station_name": station.name, "fuel": pool.fuel_type.name, "fuel_code": code,
+                                                              "currency": currency, "sums": {}})
+            for into in (totals.setdefault((currency, code), {}), here["sums"]):
                 for k, v in money.items():
                     into[k] = v if k not in into else None if v is None or into[k] is None else into[k] + v
             blocked = any(i["blocks"] for i in issues)
@@ -446,13 +453,13 @@ def fuel_report(*, station_ids, month, fuel=None):
                 "batches": [{"delivery": b.delivery_id, "date": _day(b.at, cal), "tank": b.tank, "supplier": b.supplier, "rate": _s(b.rate, Q4), "bought": _s(b.bought, Q3),
                              "left": _s(left, Q3), "finished": _day(done, cal) if done and left <= 0 else None} for b, left, done in m.batches],
             })
-    statuses = {g["status"] for g in ledgers}
     return {
-        "month": month.strftime("%Y-%m"), "status": None if not ledgers else "so_far" if "so_far" in statuses else "not_final" if "not_final" in statuses else "final",
-        "totals": [{"currency": c, "fuel_code": f, **_shown(t)} for (c, f), t in sorted(totals.items(), key=lambda x: (x[0][0], x[0][1] or ""))],
+        "month": month.strftime("%Y-%m"), "status": _status({g["status"] for g in ledgers}),
+        "by_station": [{**{k: v for k, v in s.items() if k != "sums"}, **_shown(s["sums"]),
+                        "status": _status({g["status"] for g in ledgers if (g["station"], g["fuel_code"]) == (s["station"], s["fuel_code"])})} for s in by_station.values()],
+        "totals": [{"currency": c, "fuel_code": f, **_shown(t)} for (c, f), t in sorted(totals.items())],
         "ledgers": ledgers, "setup": setup,
-        "history": [{"month": n.strftime("%Y-%m"), "currency": c, "by_fuel": {f: _s(p) for f, p in sorted(line.items())},
-                     "profit": None if any(p is None for p in line.values()) else _s(sum(line.values(), ZERO))}
+        "history": [{"month": n.strftime("%Y-%m"), "currency": c, "by_fuel": {f: _s(p) for f, p in sorted(line.items())}}
                     for (n, c), line in sorted(history.items(), key=lambda x: (-x[0][0].toordinal(), x[0][1]))],
     }
 

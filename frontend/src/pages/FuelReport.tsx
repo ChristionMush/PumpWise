@@ -16,11 +16,12 @@ interface Ledger {
   station: string; station_name: string; fuel: string; fuel_code: string; tank: string; currency: string; status: Status; issues: Issue[];
   opening: string; closing: string; rows: Row[]; totals: Totals; batches: Batch[];
 }
+type StationFuel = Totals & { station: string; station_name: string; fuel: string; fuel_code: string; currency: string; status: Status };
 type Status = "so_far" | "not_final" | "final";
 interface SetupTank { station: string; station_name: string; tank: string; tank_name: string; fuel: string; currency: string; month: string | null; rate: Num }
 interface Report {
-  month: string; status: Status | null; totals: (Totals & { currency: string; fuel_code: string | null })[]; ledgers: Ledger[]; setup: SetupTank[];
-  history: { month: string; currency: string; by_fuel: Record<string, Num>; profit: Num }[];
+  month: string; status: Status | null; by_station: StationFuel[]; totals: (Totals & { currency: string; fuel_code: string })[]; ledgers: Ledger[]; setup: SetupTank[];
+  history: { month: string; currency: string; by_fuel: Record<string, Num> }[];
 }
 
 const STATUS: Record<Status, string> = { so_far: "So far", not_final: "Not final", final: "Final" };
@@ -96,7 +97,7 @@ export default function FuelReport() {
       <ErrorNote message={error} />
       {!report && !error && <p className="muted center">Loading…</p>}
       {report && (<>
-        {report.totals.filter((t) => t.fuel_code === null).map((t) => <Summary key={t.currency} t={t} status={report.status!} month={report.month} />)}
+        {[...new Set(report.by_station.map((t) => t.station))].map((id) => <Summary key={id} fuels={report.by_station.filter((t) => t.station === id)} month={report.month} />)}
         {report.ledgers.length === 0 && <p className="muted center">{report.setup.some((s) => s.month) ? `The report starts after ${monthName(report.month)}.` : "Set where the report starts, below."}</p>}
         {byFuel.map((code) => (
           <section key={code} className="card" aria-label={report.ledgers.find((g) => g.fuel_code === code)!.fuel}>
@@ -114,11 +115,21 @@ export default function FuelReport() {
   );
 }
 
-function Summary({ t, status, month }: { t: Totals & { currency: string }; status: Status; month: string }) {
+/** A station's month, each fuel with its own figures: fuels are never added together here. */
+function Summary({ fuels, month }: { fuels: StationFuel[]; month: string }) {
+  return (
+    <section className="card" aria-label={`Totals ${fuels[0].station_name}`}>
+      <h2>{`${fuels[0].station_name} · ${monthName(month)}`}</h2>
+      {fuels.map((t) => <FuelSummary key={t.fuel_code} t={t} />)}
+    </section>
+  );
+}
+
+function FuelSummary({ t }: { t: StationFuel }) {
   const change = Number(t.stock_change);
   return (
-    <section className="card" aria-label={`Totals ${t.currency}`}>
-      <div className="row between"><h2>{monthName(month)}</h2><strong className={status === "not_final" ? "warn" : "muted"}>{STATUS[status]}</strong></div>
+    <section aria-label={`Totals ${t.station_name} ${t.fuel}`}>
+      <div className="row between"><h3>{t.fuel}</h3><strong className={t.status === "not_final" ? "warn" : "muted"}>{STATUS[t.status]}</strong></div>
       <div className="grid">
         <div className="stat"><span className="muted">Gross profit</span><br /><strong>{t.profit === null ? "Not known yet" : `${t.currency} ${money(t.profit)}`}</strong></div>
         <div className="stat"><span className="muted">Litres sold</span><br /><strong>{litres(t.litres)}</strong></div>
@@ -216,10 +227,10 @@ function History({ rows }: { rows: Report["history"] }) {
   return (
     <section className="card"><h2>Gross profit by month</h2>
       <table className="table fuel ledger" role="table" aria-label="Gross profit by month">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader">Month</th>{codes.map((c) => <th key={c} role="columnheader">{fuelName(c)}</th>)}<th role="columnheader">Total</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th role="columnheader">Month</th>{codes.map((c) => <th key={c} role="columnheader">{fuelName(c)}</th>)}</tr></thead>
         <tbody role="rowgroup">{rows.map((r) => (
-          <tr key={`${r.month}${r.currency}`} role="row"><td role="cell">{monthName(r.month)}</td>{codes.map((c) => <td key={c} role="cell" data-label={fuelName(c)}>{money(r.by_fuel[c] ?? null)}</td>)}
-            <td role="cell" data-label="Total" className="lead"><strong>{r.profit === null ? "Not known yet" : `${r.currency} ${money(r.profit)}`}</strong></td></tr>
+          <tr key={`${r.month}${r.currency}`} role="row"><td role="cell">{monthName(r.month)}</td>{codes.map((c) => (
+            <td key={c} role="cell" data-label={fuelName(c)}>{!(c in r.by_fuel) ? "–" : r.by_fuel[c] === null ? "Not known yet" : `${r.currency} ${money(r.by_fuel[c])}`}</td>))}</tr>
         ))}</tbody>
       </table>
     </section>

@@ -11,12 +11,13 @@ const row = { kind: "sale", date: "2026-03-01", until: "2026-03-01", opening: "1
   margin: "0.2300", sold: "333.000", sales: "509.49", profit: "76.59", stock_loss_value: null, supplier: "" };
 const setup = [{ station: "s1", station_name: "Msasa Road", tank: "k1", tank_name: "Tank 1", fuel: "Petrol", currency: "USD", month: "2026-03", rate: "1.3000" }];
 const report = {
-  month: "2026-03", status: "final", setup, totals: [{ currency: "USD", fuel_code: null, ...totals }, { currency: "USD", fuel_code: "PETROL", ...totals }],
+  month: "2026-03", status: "final", setup,
+  by_station: [{ station: "s1", station_name: "Msasa Road", fuel: "Petrol", fuel_code: "PETROL", currency: "USD", status: "final", ...totals }], totals: [{ currency: "USD", fuel_code: "PETROL", ...totals }],
   ledgers: [{ station: "s1", station_name: "Msasa Road", fuel: "Petrol", fuel_code: "PETROL", tank: "Tank 1", currency: "USD", status: "final", issues: [], opening: "333.000", closing: "5009.000",
     rows: [{ ...row, kind: "delivery", opening: "333.000", volume: "10008.000", closing: "10341.000", purchase_rate: "1.3350", margin: null, sold: null, sales: null, profit: null, supplier: "Zuva" }, row],
     totals, batches: [{ delivery: null, date: "2026-03-01", tank: "Tank 1", supplier: "", rate: "1.3000", bought: "333.000", left: "0.000", finished: "2026-03-01" },
       { delivery: "d1", date: "2026-03-01", tank: "Tank 1", supplier: "Zuva", rate: "1.3350", bought: "10008.000", left: "5009.000", finished: null }] }],
-  history: [{ month: "2026-03", currency: "USD", by_fuel: { PETROL: "1077.59" }, profit: "1077.59" }],
+  history: [{ month: "2026-03", currency: "USD", by_fuel: { PETROL: "1077.59", DIESEL: null } }],
 };
 const routes = (over: Routes = {}, user: unknown = ownerUser, on = true): Routes => ({
   "GET /api/auth/me/": { body: { user, tenant: tenant(on) } },
@@ -32,7 +33,7 @@ describe("the Fuel report", () => {
     const urls: string[] = [];
     mockApi(routes({ "GET /api/reports/fuel/": (_b, url) => { urls.push(url); return { body: report }; } }));
     renderApp("/fuel-report");
-    expect(await screen.findByRole("region", { name: "Totals USD" })).toHaveTextContent(/Final.*USD 1\D?077\D59/);
+    expect(await screen.findByRole("region", { name: "Totals Msasa Road Petrol" })).toHaveTextContent(/Final.*USD 1\D?077\D59/);
     const table = screen.getByRole("table", { name: "Fuel report Msasa Road Tank 1" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Date", "Opening balance", "Volume", "Purchase rate", "Closing balance", "Selling rate",
       "Profit margin", "Volume sold", "Gross profit"]);
@@ -43,10 +44,24 @@ describe("the Fuel report", () => {
     expect(cells[2]).toHaveClass("none");
     expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/Delivery · Zuva/);
     expect(within(table).getAllByRole("row")[2]).toHaveTextContent(/1\D30.*1\D53.*0\D23.*333.*76\D59/);
-    expect(screen.getByRole("table", { name: "Gross profit by month" })).toHaveTextContent(/USD 1\D?077\D59/);
+    expect(screen.getByRole("table", { name: "Gross profit by month" })).toHaveTextContent(/Not known yet.*USD 1\D?077\D59/);
+    expect(within(screen.getByRole("table", { name: "Gross profit by month" })).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Month", "Diesel", "Petrol"]);
     await user.selectOptions(screen.getByLabelText("Fuel"), "DIESEL");
     await user.selectOptions(screen.getByLabelText("Station"), "s1");
     await waitFor(() => expect(urls[urls.length - 1]).toMatch(/station=s1&fuel=DIESEL$/));
+  });
+
+  it("gives each fuel its own figures at each station, never the fuels together", async () => {
+    signedIn();
+    const [petrol] = report.by_station;
+    const by_station = [{ ...petrol, fuel: "Diesel", fuel_code: "DIESEL", profit: "200.00", litres: "1000.000", status: "so_far" }, { ...petrol, profit: "300.00", status: "so_far" },
+      { ...petrol, station: "s2", station_name: "Eastview", profit: "50.00", status: "so_far" }];
+    mockApi(routes({ "GET /api/reports/fuel/": { body: { ...report, status: "so_far", by_station } } }));
+    renderApp("/fuel-report");
+    expect(await screen.findByRole("region", { name: "Totals Msasa Road Diesel" })).toHaveTextContent(/So far.*USD 200\D00.*1\D?000/);
+    expect(screen.getByRole("region", { name: "Totals Msasa Road Petrol" })).toHaveTextContent(/USD 300\D00/);
+    expect(screen.getByRole("region", { name: "Totals Eastview Petrol" })).toHaveTextContent(/USD 50\D00/);
+    expect(screen.getAllByRole("region", { name: /^Totals Msasa Road/ })).toHaveLength(3); // the station's card, and one part per fuel
   });
 
   it("names the delivery whose rate is missing, and saves the rate there", async () => {
@@ -54,24 +69,25 @@ describe("the Fuel report", () => {
     signedIn();
     const g = report.ledgers[0];
     const waiting = { ...report, status: "not_final", totals: report.totals.map((t) => ({ ...t, profit: null, cost: null, margin: null })),
+      by_station: report.by_station.map((t) => ({ ...t, status: "not_final", profit: null, cost: null, margin: null })),
       ledgers: [{ ...g, status: "not_final", issues: [{ kind: "rate", blocks: true, delivery: "d1", text: "Purchase rate missing: 10,008 L into Tank 1 on 01 Mar." }],
         batches: [g.batches[0], { ...g.batches[1], rate: null }] }] };
     let body: unknown = waiting;
     const { calls } = mockApi(routes({ "GET /api/reports/fuel/": () => ({ body }), "PATCH /api/deliveries/d1/": () => { body = report; return { body: {} }; } }));
     renderApp("/fuel-report");
     expect(await screen.findByText(/Purchase rate missing/)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Totals USD" })).toHaveTextContent("Not known yet");
+    expect(screen.getByRole("region", { name: "Totals Msasa Road Petrol" })).toHaveTextContent("Not known yet");
     await user.click(screen.getByRole("button", { name: /^Add rate/ }));
     await user.type(screen.getByLabelText("Purchase rate per litre (USD)"), "1,335");
     await user.click(screen.getByRole("button", { name: "Save rate" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ purchase_rate: "1.335" }));
-    expect(await screen.findByRole("region", { name: "Totals USD" })).toHaveTextContent("Final");
+    expect(await screen.findByRole("region", { name: "Totals Msasa Road Petrol" })).toHaveTextContent("Final");
   });
 
   it("asks where the report starts, once", async () => {
     const user = userEvent.setup();
     signedIn();
-    const { calls } = mockApi(routes({ "GET /api/reports/fuel/": { body: { ...report, status: null, totals: [], ledgers: [], history: [], setup: [{ ...setup[0], month: null, rate: null }] } },
+    const { calls } = mockApi(routes({ "GET /api/reports/fuel/": { body: { ...report, status: null, totals: [], by_station: [], ledgers: [], history: [], setup: [{ ...setup[0], month: null, rate: null }] } },
       "POST /api/reports/fuel/start/": { body: { month: "2026-03" } } }));
     renderApp("/fuel-report");
     const form = await screen.findByRole("form", { name: "Where the report starts" });
