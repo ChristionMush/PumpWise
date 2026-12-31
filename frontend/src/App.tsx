@@ -66,13 +66,16 @@ function useAlertCount(enabled: boolean) {
   return count;
 }
 
-/** Ends of shift to approve (and, for the owner, undo requests to answer), refreshed when the page changes. */
+/** Ends of shift to approve (and, for the owner, undo requests to answer), refreshed when the page changes and every minute. */
 function useApprovalCount(enabled: boolean) {
   const [count, setCount] = useState(0);
   const { pathname } = useLocation();
   useEffect(() => {
     if (!enabled) return;
-    api<{ ends: number; undos: number }>("/api/approvals/summary/").then((s) => setCount(s.ends + s.undos)).catch(() => undefined);
+    const load = () => void api<{ ends: number; undos: number }>("/api/approvals/summary/").then((s) => setCount(s.ends + s.undos)).catch(() => undefined);
+    load();
+    const timer = setInterval(load, 60000); // someone may be standing at the pump waiting for a yes
+    return () => clearInterval(timer);
   }, [enabled, pathname]);
   return count;
 }

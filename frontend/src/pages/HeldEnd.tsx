@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorMessage } from "../api";
 import { Badge, CashField, ErrorNote, hasCents } from "../components";
+import type { Again } from "./SecondShift";
 
 export interface EndMeter { nozzle: string; pump: string; label: string; fuel_code: string; start: string | null; end: string | null; litres: string | null; amount: string | null }
 export interface EndCash { payment_type: string; currency: string; amount: string; note?: string } // note: who an intercompany issue credited
@@ -14,6 +15,7 @@ export interface HeldStage {
   cash_received_by?: string | null; cash_received_at?: string | null;
   expenses?: { name: string; amount: string; currency: string }[]; // paid out of the takings on the shift
   expenses_total?: string; // they come off the cash to hand in
+  again?: Again; // with can_start: a second shift after a short break needs permission
   can_start?: boolean; // waiting for the manager, and the business lets them start their next shift meanwhile
 }
 

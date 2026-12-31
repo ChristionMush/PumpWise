@@ -6,6 +6,7 @@ import { Badge, ErrorNote } from "../components";
 import { chartOf, litresFromChart, offChart } from "../dipChart";
 import { enqueue, expectedVsHanded, kvGet, kvSet, myOps, uuid, type PriceRow } from "../offline";
 import HeldEnd, { type HeldStage } from "./HeldEnd";
+import SecondShift, { SHORT_BREAK_MS, type Again } from "./SecondShift";
 import { CashField, hasCents } from "../components";
 import { OthersWaiting } from "../components2";
 
@@ -35,7 +36,7 @@ export interface StationInfo {
  *  held: their last end waits for the manager (no new shift until approved, unless can_start), was sent back, or may be changed ·
  *  cash_due: assigned pumps, meters closed at the shift change, the cash is counted and handed in next. */
 export type Stage =
-  | { stage: "start" }
+  | { stage: "start"; again?: Again }
   | HeldStage
   | { stage: "cash_due"; shift_id: string; end_id: string; ended_at: string; expected: string | null; currency: string;
       meters: { nozzle: string; pump: string; label: string; start: string | null; end: string | null; litres: string | null; amount: string | null }[] }
@@ -167,6 +168,8 @@ export default function Shift() {
   const { user } = useAuth();
   const expenses = useModule("expenses");
   const startBeforeApproval = useModule("start_before_approval");
+  const secondShiftApproval = useModule("second_shift_approval");
+  const [endedOffline, setEndedOffline] = useState<string | null>(null); // no signal: when this phone last ended a shift
   const canType = user?.role === "owner" || user?.role === "manager"; // attendants start from the last closing number
   const navigate = useNavigate();
 
@@ -175,8 +178,9 @@ export default function Shift() {
     void (async () => {
       await forgetOtherUser(user.id);
       const { stations: st, error: problem } = await loadStations();
-      setStations(st); setLoadError(problem); setLoaded(true);
       const fresh = !problem && !(await kvGet<boolean>("prefillFromCache"));
+      setEndedOffline(fresh ? null : (await kvGet<{ at: string }>("lastEnded"))?.at ?? null);
+      setStations(st); setLoadError(problem); setLoaded(true);
       const settled = await settle((await kvGet<Active>("activeShift")) ?? undefined, st, fresh);
       const a = settled.active;
       await kvSet("activeShift", a);
@@ -458,6 +462,14 @@ export default function Shift() {
       <p>You ended your part at {new Date(stage.ended_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Your pumps have passed to the next attendant.</p>
       <p className="muted">You can start again when the next shift opens.</p></section>
   );
+
+  // a second shift after a short break: the server says so, or (no signal) this phone ended one the server has not told us about yet
+  const again = stage && "again" in stage && stage.again && Date.now() < new Date(stage.again.until).getTime() ? stage.again : null;
+  const newerEnd = Boolean(secondShiftApproval && endedOffline && Date.now() - new Date(endedOffline).getTime() < SHORT_BREAK_MS
+    && (!again || new Date(endedOffline).getTime() - new Date(again.ended_at).getTime() > 60000));
+  if (!active && (newerEnd || (again && again.status !== "allowed"))) {
+    return <SecondShift again={newerEnd ? null : again} onChanged={() => navigate(0)} />;
+  }
 
   const title = active ? (active.member ? "Hand in my cash" : assigned ? "End my part of the shift" : "End shift") : "Start shift";
   const noPumps = !active && assigned && station.pumps.length === 0;

@@ -86,12 +86,15 @@ class ShiftAttendant(TenantOwnedModel):
 
 class UndoRequest(TenantOwnedModel):
     """An attendant asks the owner to change something they already handed in. Once allowed they may make that change
-    once (cash or meter numbers); "ended by mistake" puts them back on the shift as soon as the owner allows it."""
+    once (cash or meter numbers); "ended by mistake" puts them back on the shift as soon as the owner allows it.
+    "Start another shift after a short break" (module "second_shift_approval") hangs on the end that makes the next shift a second one,
+    so it lasts until they end again."""
 
     class Kind(models.TextChoices):
         CASH = "cash", "Change the cash handed in"
         METERS = "meters", "Change the end meter numbers"
         REOPEN = "reopen", "I ended my shift by mistake"
+        RESTART = "restart", "Start another shift after a short break"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Waiting for the owner"

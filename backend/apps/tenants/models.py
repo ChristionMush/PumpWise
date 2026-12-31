@@ -86,6 +86,9 @@ class Tenant(UUIDModel, SoftDeleteModel):
     # The Fuel Report: deliveries ask for their purchase rate per litre, and the owner sees the month's gross profit per
     # station and fuel (apps/reports/fuel_ledger.py). Off: deliveries and screens as before.
     fuel_report = models.BooleanField(default=False)
+    # Someone who ended a shift less than 8 hours ago needs a manager's (or the owner's) permission to start another
+    # (services.require_second_shift_allowed). Off: they may start again, as before.
+    second_shift_approval = models.BooleanField(default=False)
     # Demo and trial businesses (Phase 12): never send real SMS/WhatsApp/email, use the billing sandbox, and are the
     # only tenants the demo loader may ever wipe and reload. A trial expires (suspended), then is removed if not converted.
     is_demo = models.BooleanField(default=False)

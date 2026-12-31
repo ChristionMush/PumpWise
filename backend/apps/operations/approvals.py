@@ -7,6 +7,8 @@
 * Anything else already handed in changes only with permission: the attendant asks to undo (change cash, change meter
   numbers, or "I ended by mistake"), and a manager of the station or the owner allows or refuses. An allowed change can
   be made once. "Ended by mistake" puts them back on the shift as soon as it is allowed.
+* With the module "second_shift_approval", someone who ended a shift less than 8 hours ago asks the same way to start
+  another (services.require_second_shift_allowed).
 Managers and the owner correct directly. Every step is in the audit log, and the approvals log shows it (approval_log).
 """
 from datetime import timedelta
@@ -14,6 +16,7 @@ from decimal import Decimal
 
 from django.db import transaction as db_tx
 from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -188,7 +191,7 @@ def _undo_json(req):
 
 def end_card(row):
     """One end of shift, as the manager and the attendant see it."""
-    last = UndoRequest.objects.filter(attendant=row).select_related("decided_by").order_by("-created_at").first()
+    last = UndoRequest.objects.filter(attendant=row).exclude(kind=KIND.RESTART).select_related("decided_by").order_by("-created_at").first()
     return {"id": str(row.pk), "shift_id": str(row.shift_id), "station": row.shift.station.name, "station_id": str(row.shift.station_id),
             # ended: when they handed in their cash, or (meters closed, still counting) when they closed their meters
             "status": row.approval or APPROVAL.APPROVED, "ended_at": row.cash_submitted_at or row.left_at, "shift_started_at": row.shift.started_at,
@@ -368,12 +371,21 @@ def request_undo(*, user, row, kind, reason, request=None):
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": "Say why, so the manager or the owner can decide."})
+    if kind == KIND.RESTART:  # nothing already handed in changes, so the checks below do not apply
+        if services.end_just_before(row.user) != row:
+            raise ValidationError({"detail": "No permission is needed: your last shift ended long enough ago."})
+        return _ask(user=user, row=row, kind=kind, reason=reason, request=request)
     if row.cash_submitted_at is None:
         raise ValidationError({"detail": "Nothing is handed in yet: you can still change it before you end."})
     if row.shift.status == Shift.Status.REVIEWED:
         raise ValidationError({"detail": "This shift is already reviewed. Ask a manager to correct it."})
     if row.approval == APPROVAL.SENT_BACK and kind != KIND.REOPEN:
         raise ValidationError({"detail": "Your manager sent it back: you can fix it now without asking."})
+    return _ask(user=user, row=row, kind=kind, reason=reason, request=request)
+
+
+def _ask(*, user, row, kind, reason, request=None):
+    """Save the request and tell the owner; one still open for the same thing is returned as it is."""
     existing = UndoRequest.objects.filter(attendant=row, kind=kind, status__in=[STATUS.PENDING, STATUS.ALLOWED]).first()
     if existing:
         return existing
@@ -448,6 +460,8 @@ def reopen_part(*, user, row):
         _cash(row).update(deleted_at=now)
         row.left_at = row.cash_submitted_at = row.approval_by = row.approval_at = None
         row.approval = APPROVAL.NONE
+        # they have not ended after all: permission to start again belongs to a real end
+        UndoRequest.objects.filter(attendant=row, kind=KIND.RESTART, status__in=[STATUS.PENDING, STATUS.ALLOWED]).update(status=STATUS.USED, used_at=now, updated_at=now)
         row.save(update_fields=["left_at", "cash_submitted_at", "approval", "approval_by", "approval_at", "updated_at"])
         if shift.status != Shift.Status.OPEN:
             shift.status, shift.ended_at, shift.close_requested_at, shift.closed_by = Shift.Status.OPEN, None, None, None
@@ -462,10 +476,17 @@ def reopen_part(*, user, row):
 def undo_requests_for(user, status=STATUS.PENDING):
     require(user, "allow_undo", "Only a manager or the owner sees undo requests.")
     qs = scope(UndoRequest.objects.select_related("attendant__user", "shift__station", "decided_by", "requested_by"), user, "shift__station_id")
+    if status == STATUS.PENDING:  # to start after a short break: once the break is long enough, nobody needs the answer
+        qs = (qs.annotate(over=Coalesce("attendant__left_at", "attendant__cash_submitted_at"))
+              .exclude(kind=KIND.RESTART, over__lte=timezone.now() - services.SHORT_BREAK))
     return qs.filter(status=status) if status else qs
 
 
 # ---- what has been done under approvals (managers: their stations; the owner: all) --------------------------------
+
+def _asked_for(c):
+    return "start another shift after a short break" if c.get("kind") == KIND.RESTART else f"change {c.get('kind')}"
+
 
 LOG_ACTIONS = {
     "shift_end_approved": lambda c: f"Approved {c.get('who')}'s end of shift" + (f": {c['note']}" if c.get("note") else ""),
@@ -473,9 +494,9 @@ LOG_ACTIONS = {
     "shift_end_sent_back": lambda c: f"Sent {c.get('who')}'s end back to fix: {c.get('note', '')}",
     "shift_end_fixed": lambda c: f"{c.get('who')} fixed their end and sent it again",
     "cash_corrected": lambda c: f"Cash changed for {c.get('who')}",
-    "undo_requested": lambda c: f"{c.get('who')} asked to change {c.get('kind')}: {c.get('reason', '')}",
-    "undo_allowed": lambda c: f"Allowed {c.get('who')} to change {c.get('kind')}" + (f": {c['note']}" if c.get("note") else ""),
-    "undo_refused": lambda c: f"Refused {c.get('who')}'s request to change {c.get('kind')}" + (f": {c['note']}" if c.get("note") else ""),
+    "undo_requested": lambda c: f"{c.get('who')} asked to {_asked_for(c)}: {c.get('reason', '')}",
+    "undo_allowed": lambda c: f"Allowed {c.get('who')} to {_asked_for(c)}" + (f": {c['note']}" if c.get("note") else ""),
+    "undo_refused": lambda c: f"Refused {c.get('who')}'s request to {_asked_for(c)}" + (f": {c['note']}" if c.get("note") else ""),
     "shift_end_reopened": lambda c: f"{c.get('who')} was put back on the shift (ended by mistake)",
     "shift_part_removed": lambda c: f"A part {c.get('who')} started by mistake was removed",
     "shift_part_time_fixed": lambda c: f"{c.get('who')}'s start time was corrected",

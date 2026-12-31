@@ -39,6 +39,7 @@ Shifts with meter numbers and cash hand-in · shift-end approval and undo reques
 | 7 | **Low stock only when every tank is low** | on/off | | off | on | | `low_stock_every_tank` |
 | 8 | **Site supervisors** | on/off | | off | off | | `site_supervisors` |
 | 9 | **Fuel report** | on/off | | off | off | | `fuel_report` |
+| 10 | **Second shift after a short break needs permission** | on/off | | off | off | | `second_shift_approval` |
 
 Notes:
 - Module 1 is the only one that has to be settled before the first shift. Changing it is refused while a shift is open, because it moves the stations. The others take effect straight away: a station open day and night nearly always has a shift open, so the same guard would block them for good.
@@ -73,6 +74,11 @@ Notes:
   (reports/fuel_ledger.py). The owner sets the first month and what the fuel then in each tank cost. At month end the
   difference between the records and the dip is a stock loss or gain, shown apart from the gross profit. Off in both
   Marks; ticked per business on its platform page.
+- Module 10 (added 2026-12-31): someone who ended a shift less than 8 hours ago (services.SHORT_BREAK) cannot start another
+  until a manager of the station or the owner allows it. They ask from their start screen with a reason; it shows under
+  Approvals ("Second shift after a short break"). One permission is for one shift, and an unanswered request goes away
+  after 8 hours. A manager starting the shift for them is the permission. The usual rota never needs it: 11 hours between
+  two nights, 13 between two days. Off in both Marks; ticked per business on its platform page.
 
 ## Wanted but not built yet
 

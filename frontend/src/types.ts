@@ -17,6 +17,7 @@ export interface Modules {
   low_stock_every_tank: boolean;
   site_supervisors: boolean;
   fuel_report: boolean;
+  second_shift_approval?: boolean; // absent from a server on the version before it
 }
 export interface Subscription { status: "active" | "past_due" | "suspended" | "cancelled"; plan: string; paid_through: string | null; }
 export interface Owner { id: string; full_name: string; email: string | null; phone: string | null; }

@@ -28,7 +28,7 @@ def on_mark(profile, mark):
     return a
 
 
-LATER = ("start_before_approval", "low_stock_every_tank", "site_supervisors", "fuel_report")  # modules added after migration 0019 (0021 and 0023 put the first two on Mark 2)
+LATER = ("start_before_approval", "low_stock_every_tank", "site_supervisors", "fuel_report", "second_shift_approval")  # modules added after migration 0019 (0021 and 0023 put the first two on Mark 2)
 
 
 def test_the_migration_seeds_the_marks_as_the_code_describes_them_and_reads_modules_the_same_way():

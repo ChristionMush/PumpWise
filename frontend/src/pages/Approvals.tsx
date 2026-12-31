@@ -8,7 +8,7 @@ import { EndDetails, type HeldStage } from "./HeldEnd";
 
 // cash_due: meters closed at the shift change, the attendant is still counting their cash (nothing to approve yet)
 type End = Omit<HeldStage, "stage" | "end_id" | "can_fix" | "status"> & { id: string; shift_started_at: string; status: HeldStage["status"] | "cash_due" };
-interface Undo { id: string; kind_label: string; reason: string; person: string; station: string; requested_by: string; created_at: string; end: End }
+interface Undo { id: string; kind?: string; kind_label: string; reason: string; person: string; station: string; requested_by: string; created_at: string; end: End }
 interface LogRow { at: string; action: string; what: string; by: string; station: string }
 
 const time = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -47,14 +47,30 @@ export default function Approvals() {
   };
   const waiting = (ends ?? []).filter((e) => e.status === "pending");
   const sentBack = (ends ?? []).filter((e) => e.status === "sent_back");
+  const secondShifts = undos.filter((u) => u.kind === "restart"); // someone who just ended a shift asks to start another
+  const changes = undos.filter((u) => u.kind !== "restart");
   const cashDue = (ends ?? []).filter((e) => e.status === "cash_due");
   return (
     <>
       <h1>Approvals</h1>
       <ErrorNote message={error} />{ok && <p role="status" className="ok-note">{ok}</p>}
-      {undos.length > 0 && (<>
+      {secondShifts.length > 0 && (<>
+        <h2>Second shift after a short break</h2>
+        {secondShifts.map((u) => (
+          <section key={u.id} className="card" aria-label={`${u.person} asks for a second shift`}><div className="row between"><strong>{u.person} · {u.station}</strong><Badge kind="past_due">needs your permission</Badge></div>
+            <p>{u.person} ended a shift at {time(u.end.ended_at)} and wants to start another.</p>
+            <p>Reason: {u.reason}</p>
+            <p className="muted">Asked {time(u.created_at)}</p>
+            <label>Note (optional)<input value={notes[u.id] ?? ""} onChange={(e) => setNotes({ ...notes, [u.id]: e.target.value })} /></label>
+            <div className="row gap">
+              <button className="btn primary" onClick={() => void act(`/api/undo-requests/${u.id}/allow/`, { note: notes[u.id] ?? "" }, `Approved: ${u.person} can start another shift.`)}>Approve</button>
+              <button className="btn" onClick={() => void act(`/api/undo-requests/${u.id}/refuse/`, { note: notes[u.id] ?? "" }, `Refused. ${u.person} sees your answer.`)}>Refuse</button>
+            </div>
+          </section>
+        ))}</>)}
+      {changes.length > 0 && (<>
         <h2>Undo requests</h2>
-        {undos.map((u) => (
+        {changes.map((u) => (
           <section key={u.id} className="card"><div className="row between"><strong>{u.person} · {u.station}</strong><Badge kind="past_due">{u.kind_label}</Badge></div>
             <p>Reason: {u.reason}</p>
             <p className="muted">Asked {time(u.created_at)}{u.requested_by !== u.person ? ` by ${u.requested_by}` : ""} · shift from {time(u.end.shift_started_at)}</p>

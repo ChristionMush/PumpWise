@@ -80,6 +80,10 @@ MODULES = (
            "Deliveries ask for the purchase rate per litre, and the owner gets the Fuel report: each month's gross profit "
            "per station and fuel, with an Excel export.",
            lambda t: t.fuel_report, lambda v: {"fuel_report": v}, default=False),
+    Module("second_shift_approval", "Second shift after a short break needs permission",
+           "Someone who ended a shift less than 8 hours ago cannot start another until a manager or the owner allows it under "
+           "Approvals. Working every day, or every night, needs no permission.",
+           lambda t: t.second_shift_approval, lambda v: {"second_shift_approval": v}, default=False),
 )
 BY_KEY = MappingProxyType({m.key: m for m in MODULES})
 
@@ -88,11 +92,11 @@ MARKS = MappingProxyType({
     "mark_1": MappingProxyType({"pump_allocation": "assigned", "expenses": False, "dip_at_shift_end": False,
                                 "attendants_see_dip_litres": False, "day_close": "manager",
                                 "start_before_approval": False, "low_stock_every_tank": False, "site_supervisors": False,
-                                "fuel_report": False}),
+                                "fuel_report": False, "second_shift_approval": False}),
     "mark_2": MappingProxyType({"pump_allocation": "pick", "expenses": True, "dip_at_shift_end": True,
                                 "attendants_see_dip_litres": True, "day_close": "18:00",
                                 "start_before_approval": True, "low_stock_every_tank": True, "site_supervisors": False,
-                                "fuel_report": False}),
+                                "fuel_report": False, "second_shift_approval": False}),
 })
 
 

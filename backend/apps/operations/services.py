@@ -205,6 +205,56 @@ def require_cleared(person):
                                          "A new shift can start once a manager approves it."})
 
 
+# ---- a second shift after a short break (module "second_shift_approval") ---------------------------------------
+
+SHORT_BREAK = timedelta(hours=8)  # the usual breaks are longer: 11 h between two nights (07:00 to 18:00), 13 h between two days
+
+
+def end_just_before(person, at=None):
+    """The person's last end of shift, at any station, when it is less than SHORT_BREAK before `at` and their business asks
+    for permission to start again so soon; otherwise None."""
+    from django.db.models.functions import Coalesce
+
+    from apps.tenants import modules
+    from apps.tenants.models import Tenant
+
+    if not person.tenant_id or not modules.of(Tenant.objects.get(pk=person.tenant_id)).second_shift_approval:
+        return None
+    # ended: when they closed their meters (the cash may come later); leaving without handing in is not an end
+    row = (ShiftAttendant.objects.filter(user=person, cash_submitted_at__isnull=False).annotate(over=Coalesce("left_at", "cash_submitted_at"))
+           .select_related("shift__station", "user").order_by("-over").first())
+    return row if row is not None and (at or timezone.now()) - row.over < SHORT_BREAK else None
+
+
+def restart_request(row):
+    """The latest request to start again after this end of shift, if any."""
+    return UndoRequest.objects.filter(attendant=row, kind=UndoRequest.Kind.RESTART).order_by("-created_at").first()
+
+
+def require_second_shift_allowed(user, person, at):
+    """No second shift after a short break without permission. A manager starting it for someone gives it by doing so; nobody
+    gives it to themselves."""
+    if user.pk != person.pk and can(user, "manage_shift"):
+        return
+    row = end_just_before(person, at)
+    if row is None:
+        return
+    req = restart_request(row)
+    if req is None or req.status != UndoRequest.Status.ALLOWED:
+        raise ValidationError({"detail": f"{person.full_name} ended a shift at {row.shift.station.name} less than {SHORT_BREAK.seconds // 3600} hours ago. "
+                                         "A manager must allow another shift after such a short break first."})
+
+
+def _again(user):
+    """For the phone's start screen: what a shift after a short break is waiting for ({} when no permission is needed)."""
+    row = end_just_before(user)
+    if row is None:
+        return {}
+    req = restart_request(row)
+    return {"again": {"end_id": str(row.pk), "ended_at": row.over, "until": row.over + SHORT_BREAK, "station": row.shift.station.name,
+                      "status": req.status if req else "", "note": req.decision_note if req else ""}}
+
+
 def _mark_handed_in(row, user, at):
     """The first hand-in ends this person's part and puts it in front of a manager. A manager or the owner entering it
     for them approves it at the same time."""
@@ -633,6 +683,8 @@ def start_shift(*, user, station, readings, shift_id=None, started_at=None, atte
         require(user, "manage_shift", "Only someone who works the pumps, a manager or the owner starts a shift.")
     for person in ([user] if works_pumps(user) else list(attendants or [])):
         require_cleared(person)
+        if not ShiftAttendant.objects.filter(user=person, left_at__isnull=True, shift__station=station, shift__status=Shift.Status.OPEN).exists():
+            require_second_shift_allowed(user, person, started_at)  # (someone already on the shift here is not starting another)
     if is_assigned_station(station):
         return _start_on_my_pumps(user=user, station=station, readings=readings, shift_id=shift_id, started_at=started_at, attendants=attendants, strict=strict,
                                   picked=pumps)
@@ -900,6 +952,8 @@ def join_shift(*, user, shift, who=None, at=None, request=None):
     _check_attendant_user(who, shift.tenant_id)
     require_cleared(who)
     at = at or timezone.now()
+    if not is_on_shift(who, shift):
+        require_second_shift_allowed(user, who, at)
     if shift.station.attendants_mode != Station.AttendantsMode.MULTIPLE and active_attendants(shift).exclude(user=who).exists():
         raise ValidationError({"detail": "This station has one attendant per shift. The current attendant leaves first (handover)."})
     with db_tx.atomic():
@@ -1269,7 +1323,10 @@ def phone_stage(user, station):
     is approved), or the owner allowed them to change something they handed in (see approvals.end_stage).
 
     With the module "start_before_approval", an end still waiting for the manager does not hold them: if they are on a
-    new shift they see it; otherwise they see the waiting end with "can_start" true (a button to start the next one)."""
+    new shift they see it; otherwise they see the waiting end with "can_start" true (a button to start the next one).
+
+    With the module "second_shift_approval", someone who ended a shift less than 8 hours ago also gets "again": the permission they need
+    to start another, and its answer (see _again)."""
     if works_pumps(user):
         from .approvals import end_stage, end_summary, fix_grant  # approvals builds on this module
 
@@ -1281,12 +1338,12 @@ def phone_stage(user, station):
                 stage = _shift_stage(user, station)
                 if stage["stage"] == "on_shift":
                     return stage
-                return {**end_stage(held), "can_start": True}
+                return {**end_stage(held), "can_start": True, **_again(user)}
             return end_stage(held)
         stage = _shift_stage(user, station)
         if stage["stage"] != "on_shift" and (grant := fix_grant(user)) is not None:
             return end_stage(grant.attendant)
-        return stage
+        return {**stage, **_again(user)} if stage["stage"] == "start" else stage
     return _shift_stage(user, station)
 
 

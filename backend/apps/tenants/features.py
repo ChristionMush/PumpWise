@@ -109,12 +109,14 @@ def set_fuel_report(*, tenant, on, actor=None, request=None):
 
 SHIFT_OPTIONS = ("attendants_pick_pumps", "dip_at_shift_end", "attendants_see_dip_litres", "close_day_at_change", "start_before_approval",
                   "low_stock_every_tank")
+# Switches set only as modules (apply_modules): the older features and new-business inputs do not name them.
+MODULE_SWITCHES = (*SHIFT_OPTIONS, "second_shift_approval")
 
 
 def set_shift_options(*, tenant, changes, actor=None, request=None):
     """How the shift change works at a business (pump picking, dips at the end of a shift, the day closing at a shift
     change). Each is off by default; changing one never touches recorded shifts."""
-    changes = {k: v for k, v in changes.items() if k in SHIFT_OPTIONS and getattr(tenant, k) != v}
+    changes = {k: v for k, v in changes.items() if k in MODULE_SWITCHES and getattr(tenant, k) != v}
     if not changes:
         return
     with transaction.atomic(), tenant_scope(tenant.id):
@@ -198,7 +200,7 @@ def apply_modules(*, tenant, values, actor=None, request=None):
             tenant.refresh_from_db()
         if "expenses_enabled" in target:
             set_expenses(tenant=tenant, on=target["expenses_enabled"], actor=actor, request=request)
-        set_shift_options(tenant=tenant, changes={k: target[k] for k in SHIFT_OPTIONS if k in target}, actor=actor, request=request)
+        set_shift_options(tenant=tenant, changes={k: target[k] for k in MODULE_SWITCHES if k in target}, actor=actor, request=request)
         if "site_supervisors" in target:
             set_site_supervisors(tenant=tenant, on=target["site_supervisors"], actor=actor, request=request)
         if "fuel_report" in target:
